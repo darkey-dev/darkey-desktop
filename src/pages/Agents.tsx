@@ -41,7 +41,7 @@ export function Agents() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<{ name: string; agent: CreatedAgent } | null>(null);
+  const [created, setCreated] = useState<{ name: string; agent: CreatedAgent; projectIds: string[] } | null>(null);
   const [toRevoke, setToRevoke] = useState<AgentInfo | null>(null);
 
   const load = useCallback(async () => {
@@ -104,14 +104,21 @@ export function Agents() {
         <CreateAgent
           projects={projects}
           onClose={() => setCreating(false)}
-          onCreated={(name, agent) => {
+          onCreated={(name, agent, projectIds) => {
             setCreating(false);
-            setCreated({ name, agent });
+            setCreated({ name, agent, projectIds });
             load();
           }}
         />
       )}
-      {created && <TokenOnce name={created.name} token={created.agent.token} onClose={() => setCreated(null)} />}
+      {created && (
+        <TokenOnce
+          name={created.name}
+          token={created.agent.token}
+          projectIds={created.projectIds}
+          onClose={() => setCreated(null)}
+        />
+      )}
       {toRevoke && (
         <ConfirmDialog
           title={t("agents.revokeTitle", { name: toRevoke.name })}
@@ -141,7 +148,7 @@ function CreateAgent({
 }: {
   projects: Project[];
   onClose: () => void;
-  onCreated: (name: string, agent: CreatedAgent) => void;
+  onCreated: (name: string, agent: CreatedAgent, projectIds: string[]) => void;
 }) {
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -160,7 +167,7 @@ function CreateAgent({
     setBusy(true);
     try {
       const agent = await api.createAgent(name.trim(), selected, expiry ? Number(expiry) : null);
-      onCreated(name.trim(), agent);
+      onCreated(name.trim(), agent, selected);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -226,7 +233,17 @@ function CreateAgent({
   );
 }
 
-function TokenOnce({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
+function TokenOnce({
+  name,
+  token,
+  projectIds,
+  onClose,
+}: {
+  name: string;
+  token: string;
+  projectIds: string[];
+  onClose: () => void;
+}) {
   const toast = useToast();
   async function copy() {
     try {
@@ -254,8 +271,19 @@ function TokenOnce({ name, token, onClose }: { name: string; token: string; onCl
       </div>
       <p className="mt-4 text-xs text-muted">{t("agents.tokenUsage")}</p>
       <code className="mt-1.5 block rounded-lg border border-edge bg-bg px-3 py-2 font-mono text-xs text-muted">
-        {t("agents.tokenUsageExample")}
+        {t("agents.tokenUsageExample", {
+          project: projectIds.length === 1 ? projectIds[0] : t("agents.tokenUsageProject"),
+        })}
       </code>
+      {projectIds.length > 1 && (
+        <ul className="mt-2 space-y-1 font-mono text-[11px] text-muted">
+          {projectIds.map((id) => (
+            <li key={id} className="select-text">
+              {id}
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   );
 }

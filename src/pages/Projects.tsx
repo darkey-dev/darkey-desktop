@@ -15,6 +15,28 @@ import {
 import { formatDate } from "../format";
 import { t } from "../i18n";
 
+function CopyId({ id }: { id: string }) {
+  const toast = useToast();
+  return (
+    <button
+      type="button"
+      title={t("projects.copyId")}
+      onClick={async () => {
+        try {
+          await api.copyText(id);
+          toast(t("projects.idCopied"));
+        } catch (e) {
+          toast(errorText(e), "error");
+        }
+      }}
+      className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded border border-edge bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted hover:border-brand-deep hover:text-text"
+    >
+      <span className="truncate select-text">{id}</span>
+      <span className="shrink-0 text-brand">{t("common.copy")}</span>
+    </button>
+  );
+}
+
 export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
   const toast = useToast();
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -56,6 +78,7 @@ export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
                   {p.rotated_at && <> · {t("projects.rotated", { date: formatDate(p.rotated_at) })}</>}
                 </p>
               </button>
+              <CopyId id={p.id} />
               <div className="flex shrink-0 gap-2">
                 <Button size="sm" variant="secondary" onClick={() => onOpen(p)}>
                   {t("projects.open")}

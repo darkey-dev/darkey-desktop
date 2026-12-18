@@ -71,6 +71,8 @@ const fr = {
     emptyHint: "Créez un projet pour y ranger les clés d'API de vos agents.",
     created: "Créé le {{date}}",
     rotated: "Clé tournée le {{date}}",
+    copyId: "Copier l'identifiant du projet (pour darkey run --project)",
+    idCopied: "Identifiant du projet copié",
     open: "Secrets",
     rotate: "Tourner la clé",
     rotateTitle: "Tourner la clé du projet « {{name}} » ?",
@@ -151,7 +153,8 @@ const fr = {
     tokenIntro:
       "Copiez ce token maintenant : il ne sera plus jamais affiché. Seule son empreinte est conservée.",
     tokenUsage: "Donnez-le à la CLI Darkey, pas directement à l'agent :",
-    tokenUsageExample: "darkey run --project <projet> -- <commande>",
+    tokenUsageExample: "darkey run --project {{project}} -- <commande>",
+    tokenUsageProject: "<id-du-projet>",
     tokenDone: "J'ai copié le token",
     unknownProject: "projet supprimé",
   },
