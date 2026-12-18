@@ -12,6 +12,7 @@ use crate::backend::{
     AgentInfo, AuditEntry, Backend, CommandError, CommandResult, CreatedAgent, InitResult, Project,
     SecretMeta, ServerInfo, UnlockMethod, VaultStatus,
 };
+use crate::server::{self, Probe, ServerConfig};
 
 pub const CLIPBOARD_CLEAR_SECS: u64 = 30;
 
@@ -44,6 +45,32 @@ fn copy_with_auto_clear<R: Runtime>(
     Ok(CLIPBOARD_CLEAR_SECS)
 }
 
+/// `None` on first launch: the UI then asks for local or remote.
+#[tauri::command]
+pub async fn server_config(backend: State<'_, Backend>) -> CommandResult<Option<ServerConfig>> {
+    Ok(backend.config().await)
+}
+
+/// Trust on first use: the UI shows the fingerprint and the user confirms before connecting.
+#[tauri::command]
+pub async fn server_probe(url: String) -> CommandResult<Probe> {
+    server::probe(&url).await
+}
+
+/// Saves the choice, switches to it and drops any owner session.
+#[tauri::command]
+pub async fn server_connect(
+    backend: State<'_, Backend>,
+    config: ServerConfig,
+) -> CommandResult<VaultStatus> {
+    backend.connect(config).await
+}
+
+#[tauri::command]
+pub async fn server_reset(backend: State<'_, Backend>) -> CommandResult<()> {
+    backend.reset().await
+}
+
 #[tauri::command]
 pub async fn vault_status(backend: State<'_, Backend>) -> CommandResult<VaultStatus> {
     backend.status().await
@@ -52,9 +79,10 @@ pub async fn vault_status(backend: State<'_, Backend>) -> CommandResult<VaultSta
 #[tauri::command]
 pub async fn vault_init(
     backend: State<'_, Backend>,
+    username: String,
     password: String,
 ) -> CommandResult<InitResult> {
-    backend.init(Zeroizing::new(password)).await
+    backend.init(&username, Zeroizing::new(password)).await
 }
 
 #[tauri::command]
@@ -193,8 +221,8 @@ pub async fn audit_list(
 }
 
 #[tauri::command]
-pub fn server_info(info: State<'_, ServerInfo>) -> ServerInfo {
-    info.inner().clone()
+pub async fn server_info(backend: State<'_, Backend>) -> CommandResult<ServerInfo> {
+    Ok(backend.server_info().await)
 }
 
 #[cfg(test)]
@@ -219,6 +247,10 @@ mod tests {
             let db = open_db(&dir.join("t.db")).await.unwrap();
             Backend::new(router(AppState::new(db, KdfParams::INSECURE_FOR_TESTS)))
         });
+        app_with(backend)
+    }
+
+    fn app_with(backend: Backend) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         let app = mock_builder()
             .invoke_handler(crate::invoke_handler())
             .build(mock_context(noop_assets()))
@@ -252,13 +284,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (_app, w) = app(dir.path());
 
-        let init = call(&w, "vault_init", json!({ "password": PW })).unwrap();
+        let init = call(
+            &w,
+            "vault_init",
+            json!({ "username": "Ada", "password": PW }),
+        )
+        .unwrap();
         let keys: Vec<_> = init.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["recovery_phrase"]);
         assert!(!init.to_string().contains("dk_owner_"));
         assert_eq!(
             call(&w, "vault_status", json!({})).unwrap(),
-            json!({ "initialized": true, "unlocked": true })
+            json!({ "initialized": true, "unlocked": true, "username": "Ada" })
         );
 
         call(&w, "vault_lock", json!({})).unwrap();
@@ -279,7 +316,12 @@ mod tests {
         let err = call(&w, "projects_list", json!({})).unwrap_err();
         assert_eq!(err["code"], "unauthorized");
 
-        call(&w, "vault_init", json!({ "password": PW })).unwrap();
+        call(
+            &w,
+            "vault_init",
+            json!({ "username": "Ada", "password": PW }),
+        )
+        .unwrap();
         let project = call(&w, "project_create", json!({ "name": "billing" })).unwrap();
         let id = project["id"].as_str().unwrap();
         call(
@@ -318,5 +360,117 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err["code"], "not_found");
+    }
+
+    #[test]
+    fn server_commands_remote_flow() {
+        use crate::backend::test_support::{ANY, colons, remote_api};
+        let api = tauri::async_runtime::block_on(remote_api());
+        let dir = tempfile::tempdir().unwrap();
+        let backend = tauri::async_runtime::block_on(Backend::open(
+            dir.path(),
+            KdfParams::INSECURE_FOR_TESTS,
+            ANY,
+        ))
+        .unwrap();
+        let (_app, w) = app_with(backend);
+
+        assert_eq!(call(&w, "server_config", json!({})).unwrap(), Value::Null);
+        let err = call(&w, "vault_status", json!({})).unwrap_err();
+        assert_eq!(err["code"], "not_configured");
+        let info = call(&w, "server_info", json!({})).unwrap();
+        assert_eq!(info["mode"], Value::Null);
+        assert_eq!(info["url"], Value::Null);
+        assert_eq!(info["listening"], false);
+
+        let err = call(&w, "server_probe", json!({ "url": "http://example.com" })).unwrap_err();
+        assert_eq!(err["code"], "invalid_url");
+        let probe = call(&w, "server_probe", json!({ "url": api.url })).unwrap();
+        let fp = colons(&api.fingerprint);
+        assert_eq!(
+            probe,
+            json!({
+                "fingerprint": fp,
+                "trustedBySystem": false,
+                "status": { "initialized": false, "unlocked": false, "username": null }
+            })
+        );
+
+        let err = call(
+            &w,
+            "server_connect",
+            json!({ "config": { "mode": "remote", "url": api.url, "fingerprint": "00".repeat(32) } }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "fingerprint_mismatch");
+        let config = json!({ "mode": "remote", "url": api.url, "fingerprint": fp });
+        let status = call(&w, "server_connect", json!({ "config": config })).unwrap();
+        assert_eq!(
+            status,
+            json!({ "initialized": false, "unlocked": false, "username": null })
+        );
+        assert_eq!(call(&w, "server_config", json!({})).unwrap(), config);
+
+        let err = call(&w, "vault_init", json!({ "username": " ", "password": PW })).unwrap_err();
+        assert_eq!(err["code"], "bad_request");
+        let init = call(
+            &w,
+            "vault_init",
+            json!({ "username": "Ada", "password": PW }),
+        )
+        .unwrap();
+        let keys: Vec<_> = init.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["recovery_phrase"]);
+        assert_eq!(
+            call(&w, "vault_status", json!({})).unwrap(),
+            json!({ "initialized": true, "unlocked": true, "username": "Ada" })
+        );
+        call(&w, "project_create", json!({ "name": "billing" })).unwrap();
+
+        let info = call(&w, "server_info", json!({})).unwrap();
+        assert_eq!(info["mode"], "remote");
+        assert_eq!(info["url"], api.url);
+        assert_eq!(info["fingerprint"], fp);
+
+        assert_eq!(call(&w, "server_reset", json!({})).unwrap(), Value::Null);
+        assert_eq!(call(&w, "server_config", json!({})).unwrap(), Value::Null);
+        assert!(!dir.path().join("server.json").exists());
+        let err = call(&w, "projects_list", json!({})).unwrap_err();
+        assert_eq!(err["code"], "not_configured");
+    }
+
+    #[test]
+    fn server_commands_local_flow() {
+        use crate::backend::test_support::ANY;
+        let dir = tempfile::tempdir().unwrap();
+        let backend = tauri::async_runtime::block_on(Backend::open(
+            dir.path(),
+            KdfParams::INSECURE_FOR_TESTS,
+            ANY,
+        ))
+        .unwrap();
+        let (_app, w) = app_with(backend);
+
+        let status = call(
+            &w,
+            "server_connect",
+            json!({ "config": { "mode": "local" } }),
+        )
+        .unwrap();
+        assert_eq!(
+            status,
+            json!({ "initialized": false, "unlocked": false, "username": null })
+        );
+        assert_eq!(
+            call(&w, "server_config", json!({})).unwrap(),
+            json!({ "mode": "local" })
+        );
+        let info = call(&w, "server_info", json!({})).unwrap();
+        assert_eq!(info["mode"], "local");
+        assert_eq!(info["url"], Value::Null);
+        assert_eq!(info["listening"], true);
+        assert_eq!(info["fingerprint"].as_str().unwrap().len(), 64);
+        let err = call(&w, "server_connect", json!({ "config": { "mode": "ftp" } })).unwrap_err();
+        assert!(err.as_str().is_some_and(|e| e.contains("config")), "{err}");
     }
 }
