@@ -4,6 +4,15 @@ import { t, tMaybe } from "./i18n";
 export interface VaultStatus {
   initialized: boolean;
   unlocked: boolean;
+  username: string | null;
+}
+
+export type ServerConfig = { mode: "local" } | { mode: "remote"; url: string; fingerprint: string | null };
+
+export interface Probe {
+  fingerprint: string;
+  trustedBySystem: boolean;
+  status: VaultStatus;
 }
 
 export interface Project {
@@ -50,6 +59,8 @@ export interface ServerInfo {
   listening: boolean;
   error: string | null;
   data_dir: string;
+  mode: "local" | "remote" | null;
+  url: string | null;
 }
 
 export type UnlockMethod = "password" | "recovery_phrase";
@@ -95,8 +106,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>, ownerCall = 
 }
 
 export const api = {
+  serverConfig: () => call<ServerConfig | null>("server_config", undefined, false),
+  probeServer: (url: string) => call<Probe>("server_probe", { url }, false),
+  connectServer: (config: ServerConfig) => call<VaultStatus>("server_connect", { config }, false),
+  resetServer: () => call<null>("server_reset", undefined, false),
+
   status: () => call<VaultStatus>("vault_status", undefined, false),
-  init: (password: string) => call<{ recovery_phrase: string }>("vault_init", { password }, false),
+  init: (username: string, password: string) =>
+    call<{ recovery_phrase: string }>("vault_init", { username, password }, false),
   unlock: (method: UnlockMethod, secret: string) => call<void>("vault_unlock", { method, secret }, false),
   lock: () => call<void>("vault_lock", undefined, false),
   changePassword: (newPassword: string) => call<void>("vault_change_password", { newPassword }),
@@ -125,4 +142,5 @@ export const api = {
 };
 
 export const MIN_PASSWORD_LEN = 12;
+export const MAX_USERNAME_LEN = 64;
 export const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]{0,127}$/;

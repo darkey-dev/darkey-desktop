@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "../i18n";
-import { Button, cx, Icon, Wordmark } from "./ui";
+import { cx, Icon, Wordmark } from "./ui";
 
 export type Page = "projects" | "agents" | "audit" | "settings";
 
@@ -84,16 +84,14 @@ export function Layout({
           {item("audit", t("nav.audit"))}
           {item("settings", t("nav.settings"))}
         </nav>
-        <div className="rounded-[24px] border border-edge bg-surface p-3">
-          <div className="mb-3 flex items-center gap-2.5 px-2 pt-1 text-[12.5px] font-medium text-muted">
-            <span className="h-2 w-2 animate-pulse-dot rounded-full bg-brand-light" />
-            {t("nav.unlocked")}
-          </div>
-          <Button variant="secondary" className="w-full" onClick={onLock}>
-            <Icon name="lock" />
-            {t("nav.lock")}
-          </Button>
-        </div>
+        <button
+          type="button"
+          onClick={onLock}
+          className="flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[13px] text-faint transition-colors duration-200 hover:bg-white/[0.05] hover:text-fg"
+        >
+          <Icon name="lock" className="h-[18px] w-[18px]" />
+          {t("nav.lock")}
+        </button>
       </aside>
       <main className="relative min-w-0 flex-1 overflow-hidden">
         <div aria-hidden="true" className="glow glow-ambient animate-breathe" />

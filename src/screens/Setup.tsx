@@ -1,10 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { api, errorText, MIN_PASSWORD_LEN } from "../api";
-import { Button, Checkbox, ErrorBanner, Field, SecretInput } from "../components/ui";
+import { api, errorText, MAX_USERNAME_LEN, MIN_PASSWORD_LEN } from "../api";
+import { Button, Checkbox, ErrorBanner, Field, Input, SecretInput } from "../components/ui";
 import { t } from "../i18n";
 import { AuthShell, GateCard } from "./AuthShell";
 
-export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => void }) {
+export function Setup({
+  onCreated,
+  onChangeServer,
+}: {
+  onCreated: (recoveryPhrase: string) => void;
+  onChangeServer: () => void;
+}) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -15,12 +22,14 @@ export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => vo
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const name = username.trim();
+    if (!name || [...name].length > MAX_USERNAME_LEN) return setError(t("setup.usernameInvalid", { max: MAX_USERNAME_LEN }));
     if ([...password].length < MIN_PASSWORD_LEN) return setError(t("setup.tooShort", { min: MIN_PASSWORD_LEN }));
     if (password !== confirm) return setError(t("setup.mismatch"));
     setBusy(true);
     setError(null);
     try {
-      const { recovery_phrase } = await api.init(password);
+      const { recovery_phrase } = await api.init(name, password);
       setPassword("");
       setConfirm("");
       onCreated(recovery_phrase);
@@ -35,12 +44,24 @@ export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => vo
     <AuthShell>
       <GateCard title={t("setup.title")} intro={t("setup.intro")}>
         <form onSubmit={submit} className="flex flex-col gap-5">
+          <Field label={t("setup.username")} hint={t("setup.usernameHint")}>
+            {(id) => (
+              <Input
+                id={id}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                maxLength={MAX_USERNAME_LEN}
+                autoComplete="username"
+                autoFocus
+              />
+            )}
+          </Field>
           <Field
             label={t("setup.password")}
             hint={t("setup.hint", { min: MIN_PASSWORD_LEN })}
             error={tooShort ? t("setup.tooShort", { min: MIN_PASSWORD_LEN }) : null}
           >
-            {(id) => <SecretInput id={id} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />}
+            {(id) => <SecretInput id={id} value={password} onChange={(e) => setPassword(e.target.value)} />}
           </Field>
           <Field label={t("setup.confirmPassword")} error={mismatch ? t("setup.mismatch") : null}>
             {(id) => <SecretInput id={id} value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
@@ -50,13 +71,26 @@ export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => vo
             type="submit"
             size="lg"
             className="w-full"
-            disabled={busy || tooShort || mismatch || !password || !confirm}
+            disabled={busy || tooShort || mismatch || !username.trim() || !password || !confirm}
           >
             {busy ? t("setup.creating") : t("setup.submit")}
           </Button>
         </form>
       </GateCard>
+      <ChangeServerLink onClick={onChangeServer} />
     </AuthShell>
+  );
+}
+
+/** Under the gate card: back to the choice of server, for a wrong pick or a move. */
+export function ChangeServerLink({ onClick, where }: { onClick: () => void; where?: string | null }) {
+  return (
+    <p className="mt-5 text-center text-[13px] text-faint">
+      {where && <span className="mr-1.5">{where} ·</span>}
+      <button type="button" onClick={onClick} className="font-medium text-muted underline-offset-4 hover:text-fg hover:underline">
+        {t("server.change")}
+      </button>
+    </p>
   );
 }
 

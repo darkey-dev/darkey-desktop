@@ -1,6 +1,17 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText, MIN_PASSWORD_LEN, type ServerInfo } from "../api";
-import { Badge, Button, Card, CopyField, ErrorBanner, Field, PageHeader, SecretInput, useToast } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  CopyField,
+  ErrorBanner,
+  Field,
+  PageHeader,
+  SecretInput,
+  useToast,
+} from "../components/ui";
 import { t } from "../i18n";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -22,13 +33,20 @@ function Section({ title, intro, lit, children }: { title: string; intro: string
   );
 }
 
-export function Settings() {
+export function Settings({ onChangeServer }: { onChangeServer: () => Promise<void> }) {
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmChange, setConfirmChange] = useState(false);
 
   useEffect(() => {
     api.serverInfo().then(setInfo, (e) => setError(errorText(e)));
   }, []);
+
+  const remote = info?.mode === "remote" && info.url;
+  const server = remote ? info.url! : info ? `https://${info.address}` : "";
+  const login = info
+    ? `darkey login --server ${server}${info.fingerprint ? ` --fingerprint ${info.fingerprint}` : ""}`
+    : "";
 
   return (
     <>
@@ -36,36 +54,63 @@ export function Settings() {
       <ErrorBanner message={error} />
       {info && (
         <div className="flex flex-col gap-5">
-          <Section title={t("settings.serverTitle")} intro={t("settings.serverIntro")}>
+          <Section
+            title={remote ? t("settings.remoteTitle") : t("settings.serverTitle")}
+            intro={remote ? t("settings.remoteIntro") : t("settings.serverIntro")}
+          >
             <dl className="-my-3.5 divide-y divide-edge">
               <Row label={t("settings.address")}>
-                <span className="font-mono select-text">https://{info.address}</span>
+                <span className="font-mono select-text">{server}</span>
               </Row>
-              <Row label={t("settings.status")}>
-                {info.listening ? (
-                  <Badge tone="ok">{t("settings.listening")}</Badge>
+              {!remote && (
+                <Row label={t("settings.status")}>
+                  {info.listening ? (
+                    <Badge tone="ok">{t("settings.listening")}</Badge>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      <span>
+                        <Badge tone="bad">{t("settings.notListening")}</Badge>
+                      </span>
+                      {info.error && <span className="text-xs text-muted">{info.error}</span>}
+                    </div>
+                  )}
+                </Row>
+              )}
+              <Row label={t("settings.fingerprint")}>
+                {info.fingerprint ? (
+                  <CopyField text={info.fingerprint} />
                 ) : (
-                  <div className="flex flex-col gap-1">
-                    <span>
-                      <Badge tone="bad">{t("settings.notListening")}</Badge>
-                    </span>
-                    {info.error && <span className="text-xs text-muted">{info.error}</span>}
-                  </div>
+                  <span className="text-muted">{t("settings.systemTrusted")}</span>
                 )}
               </Row>
-              <Row label={t("settings.fingerprint")}>
-                <CopyField text={info.fingerprint} />
-              </Row>
-              <Row label={t("settings.dataDir")}>
-                <span className="font-mono text-xs break-all text-muted select-text">{info.data_dir}</span>
-              </Row>
+              {!remote && (
+                <Row label={t("settings.dataDir")}>
+                  <span className="font-mono text-xs break-all text-muted select-text">{info.data_dir}</span>
+                </Row>
+              )}
             </dl>
+            <Button variant="secondary" className="mt-6" onClick={() => setConfirmChange(true)}>
+              {t("server.change")}
+            </Button>
           </Section>
-          <Section lit title={t("settings.cliTitle")} intro={t("settings.cliIntro")}>
-            <CopyField text={`darkey login --server https://${info.address} --fingerprint ${info.fingerprint}`} />
+          <Section
+            lit
+            title={t("settings.cliTitle")}
+            intro={info.fingerprint ? t("settings.cliIntro") : t("settings.cliIntroTrusted")}
+          >
+            <CopyField text={login} />
           </Section>
           <ChangePassword />
         </div>
+      )}
+      {confirmChange && (
+        <ConfirmDialog
+          title={t("settings.changeTitle")}
+          body={t("settings.changeBody")}
+          confirmLabel={t("server.change")}
+          onConfirm={onChangeServer}
+          onClose={() => setConfirmChange(false)}
+        />
       )}
     </>
   );

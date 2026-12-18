@@ -58,6 +58,18 @@ export function Button({
 }
 
 const icons = {
+  computer: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="11.5" rx="2.5" />
+      <path d="M8.5 20h7M12 16v4" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5Z" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="3" />

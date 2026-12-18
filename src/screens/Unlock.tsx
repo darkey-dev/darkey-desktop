@@ -3,11 +3,23 @@ import { api, ApiError, errorText, type UnlockMethod } from "../api";
 import { Button, ErrorBanner, Field, SecretInput, Segmented, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { AuthShell, GateCard } from "./AuthShell";
+import { ChangeServerLink } from "./Setup";
 
 /** How long the light takes to fill the window before the app appears. */
 const OPEN_MS = 720;
 
-export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
+export function Unlock({
+  username,
+  where,
+  onUnlocked,
+  onChangeServer,
+}: {
+  username: string | null;
+  /** The remote host, or null for this computer. */
+  where: string | null;
+  onUnlocked: () => void;
+  onChangeServer: () => void;
+}) {
   const [method, setMethod] = useState<UnlockMethod>("password");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +45,7 @@ export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
 
   return (
     <AuthShell opening={opening}>
-      <GateCard title={t("unlock.title")} intro={t("unlock.intro")}>
+      <GateCard title={username ? t("unlock.hello", { name: username }) : t("unlock.title")} intro={t("unlock.intro")}>
         <div className="mb-5">
           <Segmented
             options={[
@@ -78,6 +90,7 @@ export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
           </Button>
         </form>
       </GateCard>
+      {!opening && <ChangeServerLink onClick={onChangeServer} where={where ?? t("server.thisComputer")} />}
     </AuthShell>
   );
 }

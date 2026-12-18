@@ -47,7 +47,6 @@
   --animate-rise: rise 1.4s var(--ease-out-soft) both;
   --animate-enter: enter 0.32s var(--ease-out-soft) both;
   --animate-pop: pop 0.28s var(--ease-out-soft) both;
-  --animate-pulse-dot: pulse-dot 2.4s ease-in-out infinite;
   /* Matches REVEAL_SECS in pages/Secrets.tsx. */
   --animate-drain: drain 10s linear both;
 
@@ -101,15 +100,6 @@
     to {
       transform: none;
       opacity: 1;
-    }
-  }
-  @keyframes pulse-dot {
-    0%,
-    100% {
-      box-shadow: 0 0 0 0 rgb(253 164 175 / 0.55);
-    }
-    50% {
-      box-shadow: 0 0 0 5px rgb(253 164 175 / 0);
     }
   }
 }
