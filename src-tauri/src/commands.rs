@@ -196,3 +196,127 @@ pub async fn audit_list(
 pub fn server_info(info: State<'_, ServerInfo>) -> ServerInfo {
     info.inner().clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use darkey_api::{AppState, open_db, router};
+    use darkey_core::KdfParams;
+    use serde_json::{Value, json};
+    use tauri::Manager;
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+    };
+    use tauri::webview::InvokeRequest;
+    use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+    use super::*;
+
+    const PW: &str = "correct horse battery";
+
+    fn app(dir: &std::path::Path) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+        let backend = tauri::async_runtime::block_on(async {
+            let db = open_db(&dir.join("t.db")).await.unwrap();
+            Backend::new(router(AppState::new(db, KdfParams::INSECURE_FOR_TESTS)))
+        });
+        let app = mock_builder()
+            .invoke_handler(crate::invoke_handler())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        app.manage(backend);
+        app.manage(ClipboardGeneration::default());
+        let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        (app, webview)
+    }
+
+    fn call(webview: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|b| b.deserialize::<Value>().unwrap())
+    }
+
+    #[test]
+    fn owner_token_never_reaches_the_webview() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_app, w) = app(dir.path());
+
+        let init = call(&w, "vault_init", json!({ "password": PW })).unwrap();
+        let keys: Vec<_> = init.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["recovery_phrase"]);
+        assert!(!init.to_string().contains("dk_owner_"));
+        assert_eq!(
+            call(&w, "vault_status", json!({})).unwrap(),
+            json!({ "initialized": true, "unlocked": true })
+        );
+
+        call(&w, "vault_lock", json!({})).unwrap();
+        let unlocked = call(
+            &w,
+            "vault_unlock",
+            json!({ "method": "password", "secret": PW }),
+        )
+        .unwrap();
+        assert_eq!(unlocked, Value::Null);
+    }
+
+    #[test]
+    fn commands_take_camel_case_args_and_return_coded_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_app, w) = app(dir.path());
+
+        let err = call(&w, "projects_list", json!({})).unwrap_err();
+        assert_eq!(err["code"], "unauthorized");
+
+        call(&w, "vault_init", json!({ "password": PW })).unwrap();
+        let project = call(&w, "project_create", json!({ "name": "billing" })).unwrap();
+        let id = project["id"].as_str().unwrap();
+        call(
+            &w,
+            "secret_put",
+            json!({ "projectId": id, "name": "OPENAI_API_KEY", "value": "sk-1" }),
+        )
+        .unwrap();
+        let list = call(&w, "secrets_list", json!({ "projectId": id })).unwrap();
+        assert_eq!(list[0]["name"], "OPENAI_API_KEY");
+        assert!(list[0].get("value").is_none());
+        assert_eq!(
+            call(
+                &w,
+                "secret_reveal",
+                json!({ "projectId": id, "name": "OPENAI_API_KEY" })
+            )
+            .unwrap(),
+            "sk-1"
+        );
+
+        let agent = call(
+            &w,
+            "agent_create",
+            json!({ "name": "ci", "projects": [id], "ttlSecs": 60 }),
+        )
+        .unwrap();
+        assert!(agent["token"].as_str().unwrap().starts_with("dk_agent_"));
+        let audit = call(&w, "audit_list", json!({ "limit": 1, "beforeId": null })).unwrap();
+        assert_eq!(audit.as_array().unwrap().len(), 1);
+
+        let err = call(
+            &w,
+            "secret_delete",
+            json!({ "projectId": id, "name": "MISSING" }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "not_found");
+    }
+}

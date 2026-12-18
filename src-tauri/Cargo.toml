@@ -32,6 +32,7 @@ zeroize = "1.9.2"
 [dev-dependencies]
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
 tempfile = "3.27.0"
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "io-util"] }
 tokio-rustls = "0.26.6"
 
