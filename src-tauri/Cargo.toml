@@ -1,16 +1,14 @@
 [package]
 name = "darkey-desktop"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Darkey desktop app: local vault for AI agent secrets"
+authors = ["Darkey contributors"]
+license = "MIT"
+repository = "https://github.com/darkey-dev/darkey-desktop"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# The `_lib` suffix keeps the lib name distinct from the bin name (cargo#8519 on Windows).
 name = "darkey_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -18,13 +16,26 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+darkey-api = { git = "https://github.com/darkey-dev/darkey-api", branch = "main" }
+darkey-core = { git = "https://github.com/darkey-dev/darkey-core", branch = "main" }
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+axum = "0.8.9"
+axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+http-body-util = "0.1.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1.54.2", features = ["sync", "time", "macros"] }
+tower = { version = "0.5.3", features = ["util"] }
+zeroize = "1.9.2"
 
+[dev-dependencies]
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
+tempfile = "3.27.0"
+tauri = { version = "2", features = ["test"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+tokio-rustls = "0.26.6"
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true

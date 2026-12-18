@@ -1,14 +1,96 @@
-import "./App.css";
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText, onSessionLost, type Project, type VaultStatus } from "./api";
+import { Layout, type Page } from "./components/Layout";
+import { Button, ToastProvider } from "./components/ui";
+import { t } from "./i18n";
+import { Agents } from "./pages/Agents";
+import { Audit } from "./pages/Audit";
+import { Projects } from "./pages/Projects";
+import { Secrets } from "./pages/Secrets";
+import { Settings } from "./pages/Settings";
+import { RecoveryPhrase, Setup } from "./screens/Setup";
+import { Unlock } from "./screens/Unlock";
 
-function App() {
-  return (
-    <main className="container">
-      <h1>
-        <span className="accent">Dark</span>ey
-      </h1>
-      <p className="muted">Les secrets de vos agents, jamais affichés en clair.</p>
-    </main>
-  );
+export default function App() {
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [phrase, setPhrase] = useState<string | null>(null);
+  const [page, setPage] = useState<Page>("projects");
+  const [project, setProject] = useState<Project | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await api.status());
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorText(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    return onSessionLost(() => {
+      refresh();
+    });
+  }, [refresh]);
+
+  async function lock() {
+    try {
+      await api.lock();
+    } finally {
+      setProject(null);
+      setPage("projects");
+      refresh();
+    }
+  }
+
+  let content;
+  if (loadError) {
+    content = (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-brand-hover">{loadError}</p>
+        <Button onClick={refresh}>{t("common.retry")}</Button>
+      </div>
+    );
+  } else if (!status) {
+    content = <div className="flex h-full items-center justify-center text-muted">{t("app.loading")}</div>;
+  } else if (phrase) {
+    // Shown once right after creation; dropped from memory as soon as the user confirms.
+    content = (
+      <RecoveryPhrase
+        phrase={phrase}
+        onDone={() => {
+          setPhrase(null);
+          refresh();
+        }}
+      />
+    );
+  } else if (!status.initialized) {
+    content = <Setup onCreated={setPhrase} />;
+  } else if (!status.unlocked) {
+    content = <Unlock onUnlocked={refresh} />;
+  } else {
+    content = (
+      <Layout
+        page={page}
+        onNavigate={(p) => {
+          setProject(null);
+          setPage(p);
+        }}
+        onLock={lock}
+      >
+        {page === "projects" &&
+          (project ? (
+            <Secrets project={project} onBack={() => setProject(null)} />
+          ) : (
+            <Projects onOpen={setProject} />
+          ))}
+        {page === "agents" && <Agents />}
+        {page === "audit" && <Audit />}
+        {page === "settings" && <Settings />}
+      </Layout>
+    );
+  }
+
+  return <ToastProvider>{content}</ToastProvider>;
 }
-
-export default App;
