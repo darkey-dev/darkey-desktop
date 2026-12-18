@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type AgentInfo, type AuditEntry, type Project } from "../api";
-import { Badge, Button, Card, EmptyState, ErrorBanner, PageHeader } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Icon, PageHeader } from "../components/ui";
 import { formatDate } from "../format";
 import { t, tMaybe } from "../i18n";
 
@@ -73,6 +73,7 @@ export function Audit() {
         subtitle={t("audit.subtitle")}
         actions={
           <Button variant="secondary" onClick={load} disabled={busy}>
+            <Icon name="refresh" />
             {t("audit.refresh")}
           </Button>
         }
@@ -80,25 +81,31 @@ export function Audit() {
       <ErrorBanner message={error} />
       {entries && entries.length === 0 && <EmptyState title={t("audit.empty")} />}
       {entries && entries.length > 0 && (
-        <Card className="overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="border-b border-edge text-left text-xs tracking-wide text-muted uppercase">
+        <Card className="overflow-hidden p-2">
+          <table className="w-full text-[13px]">
+            <thead className="text-left text-[11px] font-bold tracking-[0.12em] text-faint uppercase">
               <tr>
-                <th className="px-5 py-3 font-medium">{t("audit.when")}</th>
-                <th className="px-3 py-3 font-medium">{t("audit.actor")}</th>
-                <th className="px-3 py-3 font-medium">{t("audit.action")}</th>
-                <th className="px-3 py-3 font-medium">{t("audit.target")}</th>
-                <th className="px-5 py-3 text-right font-medium">{t("audit.result")}</th>
+                <th className="px-4 pt-3 pb-3 font-bold">{t("audit.when")}</th>
+                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.actor")}</th>
+                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.action")}</th>
+                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.target")}</th>
+                <th className="px-4 pt-3 pb-3 text-right font-bold">{t("audit.result")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-edge">
+            <tbody>
               {entries.map((e) => (
-                <tr key={e.id}>
-                  <td className="px-5 py-2.5 whitespace-nowrap text-muted">{formatDate(e.at)}</td>
-                  <td className="px-3 py-2.5">{actor(e.actor)}</td>
-                  <td className="px-3 py-2.5">{tMaybe(`audit.actions.${e.action}`) ?? e.action}</td>
-                  <td className="px-3 py-2.5 text-muted">{target(e)}</td>
-                  <td className="px-5 py-2.5 text-right">
+                <tr
+                  key={e.id}
+                  className={
+                    "transition-colors hover:bg-white/[0.035] [&>td:first-child]:rounded-l-2xl [&>td:last-child]:rounded-r-2xl " +
+                    (e.allowed ? "" : "bg-brand/[0.06]")
+                  }
+                >
+                  <td className="px-4 py-3 whitespace-nowrap text-muted tabular-nums">{formatDate(e.at)}</td>
+                  <td className="px-3 py-3 font-medium">{actor(e.actor)}</td>
+                  <td className="px-3 py-3">{tMaybe(`audit.actions.${e.action}`) ?? e.action}</td>
+                  <td className="px-3 py-3 text-muted">{target(e)}</td>
+                  <td className="px-4 py-3 text-right">
                     {e.allowed ? <Badge tone="ok">{t("audit.allowed")}</Badge> : <Badge tone="bad">{t("audit.denied")}</Badge>}
                   </td>
                 </tr>
@@ -108,7 +115,7 @@ export function Audit() {
         </Card>
       )}
       {hasMore && (
-        <div className="mt-4 flex justify-center">
+        <div className="mt-6 flex justify-center">
           <Button variant="secondary" onClick={more} disabled={busy}>
             {t("common.loadMore")}
           </Button>

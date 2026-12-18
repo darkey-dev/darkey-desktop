@@ -3,15 +3,21 @@ import { api, errorText, type AgentInfo, type CreatedAgent, type Project } from 
 import {
   Badge,
   Button,
-  Card,
+  Checkbox,
   ConfirmDialog,
+  CopyField,
+  cx,
   EmptyState,
   ErrorBanner,
   Field,
+  Icon,
   Input,
-  inputClass,
   Modal,
+  Monogram,
   PageHeader,
+  SectionLabel,
+  Select,
+  Tile,
   useToast,
 } from "../components/ui";
 import { formatDate, nowSecs } from "../format";
@@ -60,7 +66,12 @@ export function Agents() {
   }, [load]);
 
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? t("agents.unknownProject");
-  const createButton = <Button onClick={() => setCreating(true)}>{t("agents.create")}</Button>;
+  const createButton = (
+    <Button onClick={() => setCreating(true)}>
+      <Icon name="plus" />
+      {t("agents.create")}
+    </Button>
+  );
 
   return (
     <>
@@ -70,34 +81,43 @@ export function Agents() {
         <EmptyState title={t("agents.empty")} hint={t("agents.emptyHint")} action={createButton} />
       )}
       {agents && agents.length > 0 && (
-        <Card className="divide-y divide-edge">
-          {agents.map((a) => (
-            <div key={a.id} className="flex items-center gap-4 px-5 py-4">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate font-medium">{a.name}</p>
-                  {agentStatus(a)}
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {a.projects.map((p) => (
-                    <Badge key={p} tone="muted">
-                      {projectName(p)}
-                    </Badge>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-xs text-muted">
-                  {t("agents.created", { date: formatDate(a.created_at) })} ·{" "}
-                  {a.expires_at ? t("agents.expires", { date: formatDate(a.expires_at) }) : t("agents.noExpiry")}
-                </p>
-              </div>
-              {!a.revoked_at && (
-                <Button size="sm" variant="danger" onClick={() => setToRevoke(a)}>
-                  {t("agents.revoke")}
-                </Button>
-              )}
-            </div>
-          ))}
-        </Card>
+        <>
+          <SectionLabel>{t("agents.listLabel")}</SectionLabel>
+          <ul className="flex flex-col gap-2">
+            {agents.map((a) => {
+              const inactive = !!a.revoked_at || (!!a.expires_at && a.expires_at <= nowSecs());
+              return (
+                <li key={a.id}>
+                  <Tile className={cx("flex items-center gap-4 py-4 pr-4 pl-4", inactive && "opacity-60 hover:opacity-100")}>
+                    <Monogram name={a.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5">
+                        <p className="truncate text-[15px] font-semibold">{a.name}</p>
+                        {agentStatus(a)}
+                      </div>
+                      <p className="mt-0.5 text-[12.5px] text-muted">
+                        {t("agents.created", { date: formatDate(a.created_at) })} ·{" "}
+                        {a.expires_at ? t("agents.expires", { date: formatDate(a.expires_at) }) : t("agents.noExpiry")}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {a.projects.map((p) => (
+                          <Badge key={p} tone="muted">
+                            {projectName(p)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    {!a.revoked_at && (
+                      <Button size="sm" variant="danger" onClick={() => setToRevoke(a)}>
+                        {t("agents.revoke")}
+                      </Button>
+                    )}
+                  </Tile>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       {creating && (
@@ -175,8 +195,8 @@ function CreateAgent({
   }
 
   return (
-    <Modal title={t("agents.createTitle")} onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+    <Modal title={t("agents.createTitle")} intro={t("agents.createIntro")} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-5">
         <Field label={t("agents.name")}>
           {(id) => (
             <Input
@@ -188,39 +208,33 @@ function CreateAgent({
             />
           )}
         </Field>
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1.5 text-sm font-medium">{t("agents.projects")}</legend>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 pl-1 text-[13px] font-semibold">{t("agents.projects")}</legend>
           {projects.length === 0 ? (
-            <p className="text-sm text-muted">{t("agents.noProjects")}</p>
+            <p className="pl-1 text-sm text-muted">{t("agents.noProjects")}</p>
           ) : (
-            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded-lg border border-edge bg-bg p-2">
+            <div className="flex max-h-44 flex-col overflow-y-auto rounded-[22px] bg-raised p-1.5">
               {projects.map((p) => (
-                <label key={p.id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-raised">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(p.id)}
-                    onChange={() => toggle(p.id)}
-                    className="h-4 w-4 accent-brand"
-                  />
+                <Checkbox key={p.id} checked={selected.includes(p.id)} onChange={() => toggle(p.id)}>
                   {p.name}
-                </label>
+                </Checkbox>
               ))}
             </div>
           )}
         </fieldset>
         <Field label={t("agents.expiry")}>
           {(id) => (
-            <select id={id} value={expiry} onChange={(e) => setExpiry(e.target.value)} className={inputClass}>
+            <Select id={id} value={expiry} onChange={(e) => setExpiry(e.target.value)}>
               {EXPIRIES.map((x) => (
                 <option key={x.label} value={x.secs === null ? "" : String(x.secs)}>
                   {t(x.label)}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </Field>
         <ErrorBanner message={error} />
-        <div className="flex justify-end gap-2">
+        <div className="mt-2 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
@@ -244,39 +258,25 @@ function TokenOnce({
   projectIds: string[];
   onClose: () => void;
 }) {
-  const toast = useToast();
-  async function copy() {
-    try {
-      const secs = await api.copyText(token);
-      toast(t("secrets.copiedFor", { s: secs }));
-    } catch (e) {
-      toast(errorText(e), "error");
-    }
-  }
   return (
     <Modal
       title={t("agents.tokenTitle", { name })}
+      intro={t("agents.tokenIntro")}
       onClose={onClose}
       dismissible={false}
       footer={<Button onClick={onClose}>{t("agents.tokenDone")}</Button>}
     >
-      <p className="mb-4 text-sm text-muted">{t("agents.tokenIntro")}</p>
-      <div className="flex items-start gap-2">
-        <code className="flex-1 rounded-lg border border-brand-deep/60 bg-bg px-3 py-2 font-mono text-xs break-all select-text">
-          {token}
-        </code>
-        <Button size="sm" variant="secondary" onClick={copy}>
-          {t("common.copy")}
-        </Button>
+      <div className="rounded-[22px] ring-1 ring-brand/30 shadow-[0_0_40px_-12px_rgb(225_29_72_/_0.6)]">
+        <CopyField text={token} label={t("agents.copyToken")} toastText={(secs) => t("secrets.copiedFor", { s: secs })} />
       </div>
-      <p className="mt-4 text-xs text-muted">{t("agents.tokenUsage")}</p>
-      <code className="mt-1.5 block rounded-lg border border-edge bg-bg px-3 py-2 font-mono text-xs text-muted">
-        {t("agents.tokenUsageExample", {
+      <p className="mt-6 mb-2 pl-1 text-[13px] text-muted">{t("agents.tokenUsage")}</p>
+      <CopyField
+        text={t("agents.tokenUsageExample", {
           project: projectIds.length === 1 ? projectIds[0] : t("agents.tokenUsageProject"),
         })}
-      </code>
+      />
       {projectIds.length > 1 && (
-        <ul className="mt-2 space-y-1 font-mono text-[11px] text-muted">
+        <ul className="mt-3 space-y-1 pl-1 font-mono text-[11.5px] text-faint">
           {projectIds.map((id) => (
             <li key={id} className="select-text">
               {id}

@@ -2,37 +2,43 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, errorText, type Project } from "../api";
 import {
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   ErrorBanner,
   Field,
+  Icon,
+  IconButton,
   Input,
   Modal,
+  Monogram,
   PageHeader,
+  SectionLabel,
+  Tile,
   useToast,
 } from "../components/ui";
 import { formatDate } from "../format";
 import { t } from "../i18n";
 
+/** The project id, needed by `darkey run --project`: small, monospace, one click to copy. */
 function CopyId({ id }: { id: string }) {
   const toast = useToast();
   return (
     <button
       type="button"
       title={t("projects.copyId")}
-      onClick={async () => {
+      onClick={async (e) => {
+        e.stopPropagation();
         try {
           await api.copyText(id);
           toast(t("projects.idCopied"));
-        } catch (e) {
-          toast(errorText(e), "error");
+        } catch (err) {
+          toast(errorText(err), "error");
         }
       }}
-      className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded border border-edge bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted hover:border-brand-deep hover:text-text"
+      className="group/id mt-2 inline-flex max-w-full items-center gap-2 rounded-full bg-bg/60 py-1 pr-2.5 pl-3 font-mono text-[11.5px] text-faint ring-1 ring-edge transition-colors hover:text-fg hover:ring-brand/40"
     >
-      <span className="truncate select-text">{id}</span>
-      <span className="shrink-0 text-brand">{t("common.copy")}</span>
+      <span className="truncate">{id}</span>
+      <Icon name="copy" className="h-3.5 w-3.5 text-faint group-hover/id:text-brand-light" />
     </button>
   );
 }
@@ -58,7 +64,12 @@ export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
     load();
   }, [load]);
 
-  const createButton = <Button onClick={() => setCreating(true)}>{t("projects.create")}</Button>;
+  const createButton = (
+    <Button onClick={() => setCreating(true)}>
+      <Icon name="plus" />
+      {t("projects.create")}
+    </Button>
+  );
 
   return (
     <>
@@ -68,31 +79,41 @@ export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
         <EmptyState title={t("projects.empty")} hint={t("projects.emptyHint")} action={createButton} />
       )}
       {projects && projects.length > 0 && (
-        <Card className="divide-y divide-edge">
-          {projects.map((p) => (
-            <div key={p.id} className="flex items-center gap-4 px-5 py-4">
-              <button type="button" onClick={() => onOpen(p)} className="min-w-0 flex-1 text-left">
-                <p className="truncate font-medium hover:text-brand-hover">{p.name}</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  {t("projects.created", { date: formatDate(p.created_at) })}
-                  {p.rotated_at && <> · {t("projects.rotated", { date: formatDate(p.rotated_at) })}</>}
-                </p>
-              </button>
-              <CopyId id={p.id} />
-              <div className="flex shrink-0 gap-2">
-                <Button size="sm" variant="secondary" onClick={() => onOpen(p)}>
-                  {t("projects.open")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setToRotate(p)}>
-                  {t("projects.rotate")}
-                </Button>
-                <Button size="sm" variant="danger" onClick={() => setToDelete(p)}>
-                  {t("common.delete")}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </Card>
+        <>
+          <SectionLabel>{t("projects.listLabel")}</SectionLabel>
+          <ul className="flex flex-col gap-2">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <Tile className="flex items-center gap-4 py-4 pr-4 pl-4">
+                  <Monogram name={p.name} />
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpen(p)}
+                      className="block max-w-full text-left"
+                      aria-label={t("projects.openNamed", { name: p.name })}
+                    >
+                      <p className="truncate text-[15px] font-semibold hover:text-brand-light">{p.name}</p>
+                      <p className="mt-0.5 truncate text-[12.5px] text-muted">
+                        {t("projects.created", { date: formatDate(p.created_at) })}
+                        {p.rotated_at && <> · {t("projects.rotated", { date: formatDate(p.rotated_at) })}</>}
+                      </p>
+                    </button>
+                    <CopyId id={p.id} />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <IconButton icon="rotate" label={t("projects.rotate")} onClick={() => setToRotate(p)} />
+                    <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => setToDelete(p)} />
+                    <Button size="sm" variant="secondary" className="ml-1" onClick={() => onOpen(p)}>
+                      {t("projects.open")}
+                      <Icon name="chevron" className="-mr-1 h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </Tile>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {creating && (
@@ -165,8 +186,8 @@ function CreateProject({ onClose, onCreated }: { onClose: () => void; onCreated:
   }
 
   return (
-    <Modal title={t("projects.create")} onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+    <Modal title={t("projects.create")} intro={t("projects.createIntro")} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-5">
         <Field label={t("projects.newName")}>
           {(id) => (
             <Input
@@ -180,7 +201,7 @@ function CreateProject({ onClose, onCreated }: { onClose: () => void; onCreated:
           )}
         </Field>
         <ErrorBanner message={error} />
-        <div className="flex justify-end gap-2">
+        <div className="mt-2 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>

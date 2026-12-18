@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api, errorText, MIN_PASSWORD_LEN } from "../api";
-import { Button, Card, ErrorBanner, Field, SecretInput } from "../components/ui";
+import { Button, Checkbox, ErrorBanner, Field, SecretInput } from "../components/ui";
 import { t } from "../i18n";
-import { AuthShell } from "./AuthShell";
+import { AuthShell, GateCard } from "./AuthShell";
 
 export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => void }) {
   const [password, setPassword] = useState("");
@@ -33,10 +33,8 @@ export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => vo
 
   return (
     <AuthShell>
-      <Card className="p-6">
-        <h1 className="text-lg font-semibold">{t("setup.title")}</h1>
-        <p className="mt-1 mb-5 text-sm text-muted">{t("setup.intro")}</p>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+      <GateCard title={t("setup.title")} intro={t("setup.intro")}>
+        <form onSubmit={submit} className="flex flex-col gap-5">
           <Field
             label={t("setup.password")}
             hint={t("setup.hint", { min: MIN_PASSWORD_LEN })}
@@ -48,11 +46,16 @@ export function Setup({ onCreated }: { onCreated: (recoveryPhrase: string) => vo
             {(id) => <SecretInput id={id} value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
           </Field>
           <ErrorBanner message={error} />
-          <Button type="submit" disabled={busy || tooShort || mismatch || !password || !confirm}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={busy || tooShort || mismatch || !password || !confirm}
+          >
             {busy ? t("setup.creating") : t("setup.submit")}
           </Button>
         </form>
-      </Card>
+      </GateCard>
     </AuthShell>
   );
 }
@@ -62,36 +65,30 @@ export function RecoveryPhrase({ phrase, onDone }: { phrase: string; onDone: () 
   const words = phrase.split(/\s+/).filter(Boolean);
   return (
     <AuthShell>
-      <Card className="p-6">
-        <h1 className="text-lg font-semibold">{t("setup.phraseTitle")}</h1>
-        <p className="mt-1 text-sm text-muted">{t("setup.phraseIntro")}</p>
-        <ol className="my-5 grid select-text grid-cols-3 gap-2">
+      <GateCard title={t("setup.phraseTitle")} intro={t("setup.phraseIntro")}>
+        <ol className="grid grid-cols-3 gap-2 select-text">
           {words.map((w, i) => (
             <li
               key={i}
-              className="flex items-baseline gap-2 rounded-lg border border-edge bg-bg px-3 py-2 font-mono text-sm"
+              className="flex animate-enter items-baseline gap-2 rounded-full bg-raised px-3.5 py-2 font-mono text-[13px]"
             >
-              <span className="w-5 text-right text-xs text-muted">{i + 1}</span>
-              <span>{w}</span>
+              <span className="w-4 text-right text-[11px] text-faint tabular-nums">{i + 1}</span>
+              <span className="truncate">{w}</span>
             </li>
           ))}
         </ol>
-        <p className="mb-4 rounded-lg border border-brand-deep/60 bg-brand-deep/15 px-3 py-2 text-sm text-brand-hover">
+        <p className="mt-5 rounded-[18px] border border-brand/30 bg-brand/10 px-4 py-3 text-[13px] leading-relaxed text-brand-light">
           {t("setup.phraseWarning")}
         </p>
-        <label className="mb-5 flex cursor-pointer items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            checked={noted}
-            onChange={(e) => setNoted(e.target.checked)}
-            className="h-4 w-4 accent-brand"
-          />
-          {t("setup.phraseConfirm")}
-        </label>
-        <Button className="w-full" disabled={!noted} onClick={onDone}>
+        <div className="mt-4 -ml-3">
+          <Checkbox checked={noted} onChange={() => setNoted((n) => !n)}>
+            {t("setup.phraseConfirm")}
+          </Checkbox>
+        </div>
+        <Button size="lg" className="mt-5 w-full" disabled={!noted} onClick={onDone}>
           {t("setup.phraseContinue")}
         </Button>
-      </Card>
+      </GateCard>
     </AuthShell>
   );
 }

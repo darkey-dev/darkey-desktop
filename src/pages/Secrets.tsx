@@ -4,13 +4,18 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  CopyField,
   EmptyState,
   ErrorBanner,
   Field,
+  Icon,
+  IconButton,
   Input,
   Modal,
   PageHeader,
   SecretInput,
+  SectionLabel,
+  Tile,
   useToast,
 } from "../components/ui";
 import { formatDate } from "../format";
@@ -70,65 +75,102 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
     }
   }
 
-  const addButton = <Button onClick={() => setEditing({ name: null })}>{t("secrets.add")}</Button>;
+  const addButton = (
+    <Button onClick={() => setEditing({ name: null })}>
+      <Icon name="plus" />
+      {t("secrets.add")}
+    </Button>
+  );
 
   return (
-    <>
-      <button type="button" onClick={onBack} className="mb-3 text-sm text-muted hover:text-fg">
-        ← {t("nav.projects")}
-      </button>
-      <PageHeader title={project.name} subtitle={t("secrets.subtitle")} actions={addButton} />
+    <div className="animate-enter">
+      <PageHeader
+        title={project.name}
+        subtitle={t("secrets.subtitle")}
+        actions={addButton}
+        before={
+          <button
+            type="button"
+            onClick={onBack}
+            className="-ml-3 mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+          >
+            <Icon name="back" className="h-3.5 w-3.5" />
+            {t("nav.projects")}
+          </button>
+        }
+      />
       <ErrorBanner message={error} />
+
+      <Card lit className="mb-10 p-6">
+        <p className="font-display text-[17px] font-bold">{t("secrets.useTitle")}</p>
+        <p className="mt-1 mb-4 text-[13px] leading-relaxed text-muted">{t("secrets.useIntro")}</p>
+        <CopyField text={t("agents.tokenUsageExample", { project: project.id })} />
+        <div className="mt-3 flex items-center gap-2 pl-1 text-[12px] text-faint">
+          <span>{t("secrets.projectId")}</span>
+          <code className="font-mono text-muted select-text">{project.id}</code>
+        </div>
+      </Card>
+
       {secrets && secrets.length === 0 && (
         <EmptyState title={t("secrets.empty")} hint={t("secrets.emptyHint")} action={addButton} />
       )}
       {secrets && secrets.length > 0 && (
-        <Card className="divide-y divide-edge">
-          {secrets.map((s) => {
-            const shown = revealed?.name === s.name ? revealed : null;
-            return (
-              <div key={s.name} className="px-5 py-4">
-                <div className="flex items-center gap-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono font-medium">{s.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {t("secrets.createdOn", { date: formatDate(s.created_at) })} ·{" "}
-                      {t("secrets.updatedOn", { date: formatDate(s.updated_at) })}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    {shown ? (
-                      <Button size="sm" variant="secondary" onClick={() => setRevealed(null)}>
-                        {t("secrets.hideNow")}
-                      </Button>
-                    ) : (
-                      <Button size="sm" variant="secondary" onClick={() => reveal(s.name)}>
-                        {t("secrets.reveal")}
-                      </Button>
+        <>
+          <SectionLabel>{t("secrets.title")}</SectionLabel>
+          <ul className="flex flex-col gap-2">
+            {secrets.map((s) => {
+              const shown = revealed?.name === s.name ? revealed : null;
+              return (
+                <li key={s.name}>
+                  <Tile className={shown ? "border-brand/30 bg-raised/60" : undefined}>
+                    <div className="flex items-center gap-4 py-3.5 pr-3 pl-4">
+                      <span
+                        className={
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors " +
+                          (shown ? "bg-brand/20 text-brand-light" : "bg-raised text-faint")
+                        }
+                      >
+                        <Icon name="key" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-mono text-[14px] font-semibold tracking-tight">{s.name}</p>
+                        <p className="mt-0.5 text-[12.5px] text-muted">
+                          {t("secrets.createdOn", { date: formatDate(s.created_at) })} ·{" "}
+                          {t("secrets.updatedOn", { date: formatDate(s.updated_at) })}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {shown ? (
+                          <IconButton icon="eyeOff" tone="lit" label={t("secrets.hideNow")} onClick={() => setRevealed(null)} />
+                        ) : (
+                          <IconButton icon="eye" label={t("secrets.reveal")} onClick={() => reveal(s.name)} />
+                        )}
+                        <IconButton icon="copy" label={t("secrets.copy")} onClick={() => copy(s.name)} />
+                        <IconButton icon="pencil" label={t("secrets.edit")} onClick={() => setEditing({ name: s.name })} />
+                        <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => setToDelete(s.name)} />
+                      </div>
+                    </div>
+                    {shown && (
+                      <div className="animate-enter px-4 pb-4">
+                        <code className="block rounded-[16px] bg-bg/80 px-4 py-3 font-mono text-[12.5px] leading-relaxed break-all text-fg ring-1 ring-brand/25 select-text">
+                          {shown.value}
+                        </code>
+                        <div className="mt-2.5 flex items-center gap-3 px-1">
+                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+                            <div key={shown.name} className="h-full origin-left animate-drain rounded-full bg-brand-light/80" />
+                          </div>
+                          <span className="shrink-0 text-[12px] text-muted tabular-nums">
+                            {t("secrets.hidesIn", { s: shown.left })}
+                          </span>
+                        </div>
+                      </div>
                     )}
-                    <Button size="sm" variant="secondary" onClick={() => copy(s.name)}>
-                      {t("secrets.copy")}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing({ name: s.name })}>
-                      {t("secrets.edit")}
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => setToDelete(s.name)}>
-                      {t("common.delete")}
-                    </Button>
-                  </div>
-                </div>
-                {shown && (
-                  <div className="mt-3 flex items-center gap-3">
-                    <code className="min-w-0 flex-1 rounded-md border border-brand-deep/60 bg-bg px-3 py-2 font-mono text-xs break-all select-text">
-                      {shown.value}
-                    </code>
-                    <span className="shrink-0 text-xs text-muted">{t("secrets.hidesIn", { s: shown.left })}</span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </Card>
+                  </Tile>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       {editing && (
@@ -164,7 +206,7 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -207,9 +249,10 @@ function SecretForm({
   return (
     <Modal
       title={existingName ? t("secrets.editTitle", { name: existingName }) : t("secrets.addTitle")}
+      intro={existingName ? t("secrets.editHint") : t("secrets.addIntro")}
       onClose={onClose}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex flex-col gap-5">
         <Field
           label={t("secrets.name")}
           hint={overwrites ? t("secrets.exists") : t("secrets.nameHint")}
@@ -222,14 +265,14 @@ function SecretForm({
               readOnly={existingName !== null}
               onChange={(e) => setName(e.target.value.toUpperCase().replace(/[\s-]/g, "_"))}
               placeholder={t("secrets.namePlaceholder")}
-              className="font-mono read-only:text-muted"
+              className="font-mono"
               spellCheck={false}
               autoComplete="off"
               autoFocus={existingName === null}
             />
           )}
         </Field>
-        <Field label={t("secrets.value")} hint={existingName ? t("secrets.editHint") : undefined}>
+        <Field label={t("secrets.value")}>
           {(id) => (
             <SecretInput
               id={id}
@@ -241,7 +284,7 @@ function SecretForm({
           )}
         </Field>
         <ErrorBanner message={error} />
-        <div className="flex justify-end gap-2">
+        <div className="mt-2 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>

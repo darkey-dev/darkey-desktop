@@ -1,25 +1,31 @@
 import type { ReactNode } from "react";
 import { t } from "../i18n";
-import { Button, cx, Logo } from "./ui";
+import { Button, cx, Icon, Wordmark } from "./ui";
 
 export type Page = "projects" | "agents" | "audit" | "settings";
 
 const icons: Record<Page, ReactNode> = {
-  projects: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  projects: <path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
   agents: (
     <>
-      <rect x="5" y="8" width="14" height="11" rx="3" />
-      <path d="M12 4v4M9 13h.01M15 13h.01" />
+      <rect x="4.5" y="8" width="15" height="11" rx="4" />
+      <path d="M12 4v4M9.5 13.5h.01M14.5 13.5h.01" />
     </>
   ),
-  audit: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  audit: <path d="M9 6.5h10M9 12h10M9 17.5h10M5 6.5h.01M5 12h.01M5 17.5h.01" />,
   settings: (
     <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
     </>
   ),
 };
+
+/** Top strip that moves the window: the title bar is hidden behind the app (macOS overlay). */
+export function DragRegion() {
+  return <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-30 h-9" />;
+}
 
 export function Layout({
   page,
@@ -32,58 +38,70 @@ export function Layout({
   onLock: () => void;
   children: ReactNode;
 }) {
-  const item = (p: Page, label: string) => (
-    <button
-      key={p}
-      type="button"
-      onClick={() => onNavigate(p)}
-      aria-current={page === p ? "page" : undefined}
-      className={cx(
-        "group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-        page === p ? "bg-brand-deep/30 text-fg" : "text-muted hover:bg-raised hover:text-fg",
-      )}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={cx("h-4 w-4", page === p ? "text-brand-hover" : "text-muted group-hover:text-fg")}
-        aria-hidden="true"
+  const item = (p: Page, label: string) => {
+    const active = page === p;
+    return (
+      <button
+        key={p}
+        type="button"
+        onClick={() => onNavigate(p)}
+        aria-current={active ? "page" : undefined}
+        className={cx(
+          "group flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] transition-all duration-200",
+          active ? "bg-selected font-semibold text-fg" : "text-muted hover:bg-white/[0.05] hover:text-fg",
+        )}
       >
-        {icons[p]}
-      </svg>
-      {label}
-    </button>
-  );
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={cx(
+            "h-[18px] w-[18px] transition-colors",
+            active ? "text-brand-light drop-shadow-[0_0_6px_rgb(225_29_72_/_0.9)]" : "text-faint group-hover:text-muted",
+          )}
+          aria-hidden="true"
+        >
+          {icons[p]}
+        </svg>
+        {label}
+      </button>
+    );
+  };
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-edge bg-surface">
-        <div className="flex items-center gap-2.5 px-5 py-5">
-          <Logo className="h-8 w-8" />
-          <span className="text-lg font-semibold tracking-tight">{t("app.name")}</span>
+      <DragRegion />
+      <aside className="flex w-[232px] shrink-0 flex-col bg-surface/45 px-3 pt-14 pb-4">
+        <div className="mb-8 px-4">
+          <Wordmark className="text-[28px] leading-none" />
         </div>
-        <nav className="flex flex-1 flex-col gap-1 px-3">
+        <nav className="flex flex-1 flex-col gap-1">
           {item("projects", t("nav.projects"))}
           {item("agents", t("nav.agents"))}
           {item("audit", t("nav.audit"))}
           {item("settings", t("nav.settings"))}
         </nav>
-        <div className="border-t border-edge p-3">
-          <div className="mb-2 flex items-center gap-2 px-2 text-xs text-muted">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+        <div className="rounded-[24px] border border-edge bg-surface p-3">
+          <div className="mb-3 flex items-center gap-2.5 px-2 pt-1 text-[12.5px] font-medium text-muted">
+            <span className="h-2 w-2 animate-pulse-dot rounded-full bg-brand-light" />
             {t("nav.unlocked")}
           </div>
           <Button variant="secondary" className="w-full" onClick={onLock}>
+            <Icon name="lock" />
             {t("nav.lock")}
           </Button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-8 py-8">{children}</div>
+      <main className="relative min-w-0 flex-1 overflow-hidden">
+        <div aria-hidden="true" className="glow glow-ambient animate-breathe" />
+        <div className="relative h-full overflow-y-auto">
+          <div key={page} className="mx-auto max-w-4xl animate-enter px-10 pt-14 pb-16">
+            {children}
+          </div>
+        </div>
       </main>
     </div>
   );

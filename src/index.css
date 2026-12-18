@@ -1,18 +1,117 @@
 @import "tailwindcss";
 
+/*
+ * « Lueur » identity, from the Moviess app, in Darkey's red: a red-tinted night instead of
+ * pure black and greys, one warm light rising from below, pill controls, Bricolage titles.
+ * The light is the vault's pulse: it rises when the vault opens and breathes while it is open.
+ */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./assets/fonts/BricolageGrotesque-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./assets/fonts/BricolageGrotesque-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-display: block;
+}
+
 @theme {
-  --color-bg: #0b0809;
-  --color-surface: #151012;
-  --color-raised: #1d1417;
-  --color-edge: #2a1a1e;
+  --color-bg: #0a0708;
+  --color-surface: #161012;
+  --color-raised: #21171a;
+  --color-selected: #2e2024;
+  --color-edge: #2a1d21;
   --color-brand: #e11d48;
   --color-brand-hover: #f43f5e;
   --color-brand-deep: #9f1239;
-  --color-fg: #f5f0f1;
-  --color-muted: #a8949a;
+  /* Light rose for text and rings over dark: the "lit" state. */
+  --color-brand-light: #fda4af;
+  --color-fg: #f7f1f2;
+  --color-muted: #bcaeb3;
+  --color-faint: #7d6b71;
+  --color-ok: #3dd68c;
+  --color-warn: #f7a24b;
 
-  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bricolage Grotesque", -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-breathe: breathe 7s ease-in-out infinite alternate;
+  --animate-rise: rise 1.4s var(--ease-out-soft) both;
+  --animate-enter: enter 0.32s var(--ease-out-soft) both;
+  --animate-pop: pop 0.28s var(--ease-out-soft) both;
+  --animate-pulse-dot: pulse-dot 2.4s ease-in-out infinite;
+  /* Matches REVEAL_SECS in pages/Secrets.tsx. */
+  --animate-drain: drain 10s linear both;
+
+  @keyframes drain {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes breathe {
+    from {
+      transform: scale(1);
+      opacity: 0.85;
+    }
+    to {
+      transform: scale(1.07);
+      opacity: 1;
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(45%);
+      opacity: 0;
+    }
+    30% {
+      opacity: 0.8;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+  @keyframes enter {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: translateY(10px) scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgb(253 164 175 / 0.55);
+    }
+    50% {
+      box-shadow: 0 0 0 5px rgb(253 164 175 / 0);
+    }
+  }
 }
 
 @layer base {
@@ -28,6 +127,18 @@
 
   body {
     @apply bg-bg font-sans text-fg antialiased;
+    font-size: 14px;
+    /* A desktop app, not a page: no rubber-band, no text selection by default. */
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  .select-text {
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   ::selection {
@@ -35,6 +146,102 @@
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand;
+    outline: 2px solid var(--color-brand-light);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--color-selected) padding-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer components {
+  /* The light. Wider than its box so it fades out before its sides, never at them. */
+  .glow {
+    position: absolute;
+    left: -40%;
+    right: -40%;
+    pointer-events: none;
+    background-image: radial-gradient(
+      ellipse at 50% 100%,
+      rgb(251 113 133 / 1) 0%,
+      rgb(225 29 72 / 0.85) 22%,
+      rgb(159 18 57 / 0.4) 45%,
+      rgb(159 18 57 / 0) 72%
+    );
+    transform-origin: 50% 100%;
+  }
+
+  /* Calm, ambient version behind the app: low and dim, it only warms the bottom edge. */
+  .glow-ambient {
+    bottom: -38%;
+    height: 70%;
+    opacity: 0.32;
+  }
+
+  /* Lock screens: the light waits low, fully lit. */
+  .glow-gate {
+    bottom: -22%;
+    height: 78%;
+    transition:
+      transform 0.75s cubic-bezier(0.65, 0, 0.35, 1),
+      opacity 0.75s ease;
+  }
+
+  /* The vault opens: the light climbs and fills the window before the app appears. */
+  .glow-gate.is-open {
+    transform: translateY(-35%) scale(2.6);
+  }
+
+  /* A light held inside a card, like the hero card of Moviess's home. */
+  .card-lit {
+    background-image:
+      radial-gradient(ellipse 70% 90% at 50% 125%, rgb(225 29 72 / 0.34), rgb(159 18 57 / 0.12) 55%, transparent 75%),
+      linear-gradient(var(--color-surface), var(--color-surface));
+  }
+
+  .wordmark-lit {
+    color: var(--color-brand-light);
+    text-shadow:
+      0 0 0.35em rgb(225 29 72 / 0.9),
+      0 0 0.9em rgb(225 29 72 / 0.45);
+  }
+
+  .btn-primary {
+    background: var(--color-brand);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 10px 30px -10px rgb(225 29 72 / 0.85);
+  }
+  /* Waiting for input: a quiet grey pill, as in Moviess, rather than a muddy dimmed red. */
+  .btn-primary:disabled {
+    background: var(--color-selected);
+    box-shadow: none;
+    color: var(--color-faint);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-brand-hover);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 12px 34px -8px rgb(244 63 94 / 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
   }
 }

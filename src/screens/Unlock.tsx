@@ -1,14 +1,18 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, errorText, type UnlockMethod } from "../api";
-import { Button, Card, cx, ErrorBanner, Field, inputClass, SecretInput } from "../components/ui";
+import { Button, ErrorBanner, Field, SecretInput, Segmented, Textarea } from "../components/ui";
 import { t } from "../i18n";
-import { AuthShell } from "./AuthShell";
+import { AuthShell, GateCard } from "./AuthShell";
+
+/** How long the light takes to fill the window before the app appears. */
+const OPEN_MS = 720;
 
 export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
   const [method, setMethod] = useState<UnlockMethod>("password");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -18,41 +22,33 @@ export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
     try {
       await api.unlock(method, secret);
       setSecret("");
-      onUnlocked();
+      setOpening(true);
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTimeout(onUnlocked, still ? 0 : OPEN_MS);
     } catch (err) {
       setError(err instanceof ApiError && err.code === "unauthorized" ? t("unlock.wrong") : errorText(err));
-    } finally {
       setBusy(false);
     }
   }
 
-  const tab = (m: UnlockMethod, label: string) => (
-    <button
-      type="button"
-      onClick={() => {
-        setMethod(m);
-        setSecret("");
-        setError(null);
-      }}
-      className={cx(
-        "flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-        method === m ? "bg-brand-deep/40 text-fg" : "text-muted hover:text-fg",
-      )}
-    >
-      {label}
-    </button>
-  );
-
   return (
-    <AuthShell>
-      <Card className="p-6">
-        <h1 className="text-lg font-semibold">{t("unlock.title")}</h1>
-        <p className="mt-1 mb-5 text-sm text-muted">{t("unlock.intro")}</p>
-        <div className="mb-5 flex gap-1 rounded-lg border border-edge bg-bg p-1">
-          {tab("password", t("unlock.withPassword"))}
-          {tab("recovery_phrase", t("unlock.withPhrase"))}
+    <AuthShell opening={opening}>
+      <GateCard title={t("unlock.title")} intro={t("unlock.intro")}>
+        <div className="mb-5">
+          <Segmented
+            options={[
+              { value: "password", label: t("unlock.withPassword") },
+              { value: "recovery_phrase", label: t("unlock.withPhrase") },
+            ]}
+            value={method}
+            onChange={(m) => {
+              setMethod(m);
+              setSecret("");
+              setError(null);
+            }}
+          />
         </div>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={submit} className="flex flex-col gap-5">
           {method === "password" ? (
             <Field label={t("unlock.password")}>
               {(id) => <SecretInput id={id} value={secret} onChange={(e) => setSecret(e.target.value)} autoFocus />}
@@ -60,7 +56,7 @@ export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
           ) : (
             <Field label={t("unlock.phrase")}>
               {(id) => (
-                <textarea
+                <Textarea
                   id={id}
                   rows={3}
                   value={secret}
@@ -71,17 +67,17 @@ export function Unlock({ onUnlocked }: { onUnlocked: () => void }) {
                   autoCapitalize="off"
                   spellCheck={false}
                   autoFocus
-                  className={cx(inputClass, "h-auto py-2 font-mono")}
+                  className="font-mono"
                 />
               )}
             </Field>
           )}
           <ErrorBanner message={error} />
-          <Button type="submit" disabled={busy || !secret.trim()}>
+          <Button type="submit" size="lg" className="w-full" disabled={busy || !secret.trim()}>
             {busy ? t("unlock.unlocking") : t("unlock.submit")}
           </Button>
         </form>
-      </Card>
+      </GateCard>
     </AuthShell>
   );
 }

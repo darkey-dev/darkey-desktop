@@ -1,39 +1,24 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText, MIN_PASSWORD_LEN, type ServerInfo } from "../api";
-import { Badge, Button, Card, ErrorBanner, Field, PageHeader, SecretInput, useToast } from "../components/ui";
+import { Badge, Button, Card, CopyField, ErrorBanner, Field, PageHeader, SecretInput, useToast } from "../components/ui";
 import { t } from "../i18n";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[12rem_1fr] items-start gap-4 py-3">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="min-w-0 text-sm">{children}</dd>
+    <div className="grid grid-cols-[13rem_1fr] items-center gap-4 py-3.5">
+      <dt className="text-[13px] text-muted">{label}</dt>
+      <dd className="min-w-0 text-[13px]">{children}</dd>
     </div>
   );
 }
 
-function CopyBlock({ text }: { text: string }) {
-  const toast = useToast();
+function Section({ title, intro, lit, children }: { title: string; intro: string; lit?: boolean; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2">
-      <code className="flex-1 rounded-lg border border-edge bg-bg px-3 py-2 font-mono text-xs break-all select-text">
-        {text}
-      </code>
-      <Button
-        size="sm"
-        variant="secondary"
-        onClick={async () => {
-          try {
-            await api.copyText(text);
-            toast(t("common.copied"));
-          } catch (e) {
-            toast(errorText(e), "error");
-          }
-        }}
-      >
-        {t("common.copy")}
-      </Button>
-    </div>
+    <Card lit={lit} className="p-7">
+      <h2 className="font-display text-[19px] font-bold">{title}</h2>
+      <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-muted">{intro}</p>
+      <div className="mt-5">{children}</div>
+    </Card>
   );
 }
 
@@ -50,13 +35,11 @@ export function Settings() {
       <PageHeader title={t("settings.title")} subtitle={t("settings.subtitle")} />
       <ErrorBanner message={error} />
       {info && (
-        <div className="flex flex-col gap-6">
-          <Card className="p-5">
-            <h2 className="font-semibold">{t("settings.serverTitle")}</h2>
-            <p className="mt-1 text-sm text-muted">{t("settings.serverIntro")}</p>
-            <dl className="mt-3 divide-y divide-edge">
+        <div className="flex flex-col gap-5">
+          <Section title={t("settings.serverTitle")} intro={t("settings.serverIntro")}>
+            <dl className="-my-3.5 divide-y divide-edge">
               <Row label={t("settings.address")}>
-                <span className="font-mono">https://{info.address}</span>
+                <span className="font-mono select-text">https://{info.address}</span>
               </Row>
               <Row label={t("settings.status")}>
                 {info.listening ? (
@@ -71,18 +54,16 @@ export function Settings() {
                 )}
               </Row>
               <Row label={t("settings.fingerprint")}>
-                <CopyBlock text={info.fingerprint} />
+                <CopyField text={info.fingerprint} />
               </Row>
               <Row label={t("settings.dataDir")}>
-                <span className="font-mono text-xs break-all text-muted">{info.data_dir}</span>
+                <span className="font-mono text-xs break-all text-muted select-text">{info.data_dir}</span>
               </Row>
             </dl>
-          </Card>
-          <Card className="p-5">
-            <h2 className="font-semibold">{t("settings.cliTitle")}</h2>
-            <p className="mt-1 mb-3 text-sm text-muted">{t("settings.cliIntro")}</p>
-            <CopyBlock text={`darkey login --fingerprint ${info.fingerprint}`} />
-          </Card>
+          </Section>
+          <Section lit title={t("settings.cliTitle")} intro={t("settings.cliIntro")}>
+            <CopyField text={`darkey login --server https://${info.address} --fingerprint ${info.fingerprint}`} />
+          </Section>
           <ChangePassword />
         </div>
       )}
@@ -116,10 +97,8 @@ function ChangePassword() {
   }
 
   return (
-    <Card className="p-5">
-      <h2 className="font-semibold">{t("settings.passwordTitle")}</h2>
-      <p className="mt-1 mb-4 text-sm text-muted">{t("settings.passwordIntro")}</p>
-      <form onSubmit={submit} className="grid max-w-xl grid-cols-2 gap-4">
+    <Section title={t("settings.passwordTitle")} intro={t("settings.passwordIntro")}>
+      <form onSubmit={submit} className="grid max-w-2xl grid-cols-2 gap-4">
         <Field label={t("settings.newPassword")} hint={t("setup.hint", { min: MIN_PASSWORD_LEN })}>
           {(id) => <SecretInput id={id} value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
@@ -135,6 +114,6 @@ function ChangePassword() {
           </Button>
         </div>
       </form>
-    </Card>
+    </Section>
   );
 }
