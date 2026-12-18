@@ -1,11 +1,14 @@
-//! Plain-Rust layer between the Tauri commands and the embedded Darkey API.
+//! Plain-Rust layer between the Tauri commands and a Darkey API.
 //!
-//! The webview never talks HTTP: every UI request is dispatched in-process to the axum router
-//! with `tower::ServiceExt::oneshot`, and the owner session token is kept here, on the Rust side.
-//! The same router (same `AppState`) is also served over HTTPS on 127.0.0.1 for the CLI.
+//! The webview never talks HTTP and never sees the owner session token, kept here on the Rust
+//! side. Two transports: in local mode every UI request is dispatched in-process to the
+//! embedded axum router with `tower::ServiceExt::oneshot` (the same router is also served over
+//! HTTPS on 127.0.0.1 for the CLI); in remote mode it goes over HTTPS to a darkey-api on a VPS.
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
+
+use crate::server::{self, Remote, ServerConfig};
 
 use axum::Router;
 use axum::body::Body;
@@ -41,7 +44,7 @@ impl CommandError {
         }
     }
 
-    fn internal(e: impl std::fmt::Display) -> Self {
+    pub(crate) fn internal(e: impl std::fmt::Display) -> Self {
         Self::new("internal", e.to_string())
     }
 }
@@ -75,6 +78,26 @@ pub struct VaultStatus {
     pub initialized: bool,
     /// True only when this app holds a valid owner session, not merely when the vault is open.
     pub unlocked: bool,
+    /// Set at init. `None` for vaults created without one (or by an older server).
+    #[serde(default)]
+    pub username: Option<String>,
+}
+
+const MAX_USERNAME_LEN: usize = 64;
+
+/// Same rule as darkey-api: trimmed, 1 to 64 characters, no control characters.
+pub fn normalize_username(raw: &str) -> CommandResult<String> {
+    let name = raw.trim();
+    let len = name.chars().count();
+    if len == 0 || len > MAX_USERNAME_LEN || name.chars().any(char::is_control) {
+        return Err(CommandError::new(
+            "bad_request",
+            format!(
+                "username must be 1 to {MAX_USERNAME_LEN} characters, without control characters"
+            ),
+        ));
+    }
+    Ok(name.to_owned())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -161,17 +184,297 @@ fn seg(s: &str) -> String {
     out
 }
 
-pub struct Backend {
+#[derive(Clone)]
+enum Transport {
+    /// First launch: no server chosen yet.
+    Unconfigured,
+    InProcess(Router),
+    Remote(Remote),
+}
+
+struct Conn {
+    /// Bumped on every transport switch, so a reply from the previous server can never set or
+    /// drop the session of the new one.
+    epoch: u64,
+    transport: Transport,
+    session: Option<Zeroizing<String>>,
+}
+
+/// Where the app keeps its own files and how it starts the embedded server.
+struct Host {
+    data_dir: PathBuf,
+    kdf: KdfParams,
+    local_addr: SocketAddr,
+}
+
+/// The embedded API, once started (it then runs until the app exits).
+struct LocalServer {
     app: Router,
-    session: Mutex<Option<Zeroizing<String>>>,
+    info: ServerInfo,
+}
+
+pub struct Backend {
+    conn: Mutex<Conn>,
+    config: Mutex<Option<ServerConfig>>,
+    local: Mutex<Option<LocalServer>>,
+    host: Option<Host>,
+}
+
+async fn dispatch(
+    transport: Transport,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> CommandResult<(StatusCode, Zeroizing<Vec<u8>>)> {
+    // The JSON may hold a password or a secret value: wipe our copy once sent.
+    let body = body.map(|v| Zeroizing::new(v.to_string()));
+    match transport {
+        Transport::Unconfigured => Err(CommandError::new(
+            "not_configured",
+            "no server configured: choose local or remote first",
+        )),
+        Transport::Remote(remote) => remote.send(method, uri, token, body).await,
+        Transport::InProcess(app) => {
+            let mut req = Request::builder().method(method).uri(uri);
+            if let Some(t) = token {
+                req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+            }
+            let body = match body {
+                Some(b) => {
+                    req = req.header(header::CONTENT_TYPE, "application/json");
+                    Body::from(b.as_bytes().to_vec())
+                }
+                None => Body::empty(),
+            };
+            let mut req = req.body(body).map_err(CommandError::internal)?;
+            // In-process calls have no socket; give extractors such as a per-IP rate limiter
+            // the loopback address they would see over the local HTTPS server.
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+            let res = app.oneshot(req).await.map_err(CommandError::internal)?;
+            let status = res.status();
+            let bytes = res
+                .into_body()
+                .collect()
+                .await
+                .map_err(CommandError::internal)?
+                .to_bytes()
+                .to_vec();
+            Ok((status, Zeroizing::new(bytes)))
+        }
+    }
+}
+
+fn api_error(status: StatusCode, bytes: &[u8]) -> CommandError {
+    let message = serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| status.to_string());
+    CommandError::new(code_for(status), message)
 }
 
 impl Backend {
-    pub fn new(app: Router) -> Self {
+    fn with(transport: Transport, config: Option<ServerConfig>, host: Option<Host>) -> Self {
         Self {
-            app,
-            session: Mutex::new(None),
+            conn: Mutex::new(Conn {
+                epoch: 0,
+                transport,
+                session: None,
+            }),
+            config: Mutex::new(config),
+            local: Mutex::new(None),
+            host,
         }
+    }
+
+    /// In-process over `app`, with no config file: for tests and embedding.
+    pub fn new(app: Router) -> Self {
+        Self::with(Transport::InProcess(app), Some(ServerConfig::Local), None)
+    }
+
+    /// Reads `server.json` in `data_dir`: local starts the embedded server on `local_addr`,
+    /// remote does not, and no config starts nothing until [`Backend::connect`].
+    pub async fn open(
+        data_dir: &Path,
+        kdf: KdfParams,
+        local_addr: SocketAddr,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let host = Host {
+            data_dir: data_dir.to_owned(),
+            kdf,
+            local_addr,
+        };
+        let config = server::load_config(data_dir);
+        let backend = match &config {
+            None => Self::with(Transport::Unconfigured, None, Some(host)),
+            Some(ServerConfig::Local) => {
+                let local = start_embedded(data_dir, kdf, local_addr).await?;
+                let backend =
+                    Self::with(Transport::InProcess(local.app.clone()), config, Some(host));
+                *backend.local.lock().await = Some(local);
+                backend
+            }
+            Some(ServerConfig::Remote { url, fingerprint }) => {
+                match Remote::new(url, fingerprint.as_deref()) {
+                    Ok(r) => Self::with(Transport::Remote(r), config, Some(host)),
+                    Err(e) => {
+                        eprintln!("darkey: ignoring the saved remote server: {e}");
+                        Self::with(Transport::Unconfigured, None, Some(host))
+                    }
+                }
+            }
+        };
+        Ok(backend)
+    }
+
+    pub async fn config(&self) -> Option<ServerConfig> {
+        self.config.lock().await.clone()
+    }
+
+    fn host(&self) -> CommandResult<&Host> {
+        self.host
+            .as_ref()
+            .ok_or_else(|| CommandError::internal("this backend has no data directory"))
+    }
+
+    /// Starts the embedded server if it is not running yet, and returns its router.
+    async fn ensure_local(&self) -> CommandResult<Router> {
+        let host = self.host()?;
+        let mut local = self.local.lock().await;
+        if local.is_none() {
+            let started = start_embedded(&host.data_dir, host.kdf, host.local_addr)
+                .await
+                .map_err(CommandError::internal)?;
+            if let Some(e) = &started.info.error {
+                eprintln!(
+                    "darkey: local HTTPS server not started on {}: {e}",
+                    started.info.address
+                );
+            }
+            *local = Some(started);
+        }
+        Ok(local.as_ref().map(|l| l.app.clone()).expect("just set"))
+    }
+
+    fn switch(conn: &mut Conn, transport: Transport) {
+        conn.epoch += 1;
+        conn.transport = transport;
+        conn.session = None;
+    }
+
+    /// Checks that the server answers (for remote: over TLS 1.3, pinned if a fingerprint is
+    /// given), then saves the choice and switches to it. On error nothing changes.
+    pub async fn connect(&self, config: ServerConfig) -> CommandResult<VaultStatus> {
+        let config = config.normalized()?;
+        let transport = match &config {
+            ServerConfig::Local => Transport::InProcess(self.ensure_local().await?),
+            ServerConfig::Remote { url, fingerprint } => {
+                Transport::Remote(Remote::new(url, fingerprint.as_deref())?)
+            }
+        };
+        let (status, body) =
+            dispatch(transport.clone(), Method::GET, "/v1/vault", None, None).await?;
+        if !status.is_success() {
+            return Err(api_error(status, &body));
+        }
+        let api: VaultStatus = serde_json::from_slice(&body).map_err(|_| {
+            CommandError::new("not_darkey", "GET /v1/vault did not return a vault status")
+        })?;
+        // Held across the write so concurrent connects save and switch in the same order.
+        let mut current = self.config.lock().await;
+        server::save_config(&self.host()?.data_dir, &config).map_err(CommandError::internal)?;
+        Self::switch(&mut *self.conn.lock().await, transport);
+        *current = Some(config);
+        Ok(VaultStatus {
+            unlocked: false,
+            ..api
+        })
+    }
+
+    /// Forgets the server choice. The embedded server, if started, keeps serving the CLI.
+    pub async fn reset(&self) -> CommandResult<()> {
+        server::delete_config(&self.host()?.data_dir).map_err(CommandError::internal)?;
+        let mut current = self.config.lock().await;
+        Self::switch(&mut *self.conn.lock().await, Transport::Unconfigured);
+        *current = None;
+        Ok(())
+    }
+
+    pub async fn server_info(&self) -> ServerInfo {
+        let config = self.config.lock().await.clone();
+        let mut info = match self.local.lock().await.as_ref() {
+            Some(l) => l.info.clone(),
+            None => ServerInfo {
+                address: self
+                    .host
+                    .as_ref()
+                    .map_or(LOCAL_ADDR, |h| h.local_addr)
+                    .to_string(),
+                fingerprint: String::new(),
+                listening: false,
+                error: None,
+                data_dir: self
+                    .host
+                    .as_ref()
+                    .map(|h| h.data_dir.clone())
+                    .unwrap_or_default(),
+                mode: None,
+                url: None,
+            },
+        };
+        match config {
+            Some(ServerConfig::Local) => info.mode = Some(ServerMode::Local),
+            Some(ServerConfig::Remote { url, fingerprint }) => {
+                info.mode = Some(ServerMode::Remote);
+                info.url = Some(url);
+                info.fingerprint = fingerprint.unwrap_or_default();
+            }
+            None => {}
+        }
+        info
+    }
+
+    /// Returns the epoch the request was sent under, for [`Backend::set_session`].
+    async fn request(
+        &self,
+        method: Method,
+        uri: &str,
+        owner: bool,
+        body: Option<Value>,
+    ) -> CommandResult<(u64, Zeroizing<Vec<u8>>)> {
+        let (epoch, transport, token) = {
+            let conn = self.conn.lock().await;
+            let token = if owner && !matches!(conn.transport, Transport::Unconfigured) {
+                Some(
+                    conn.session
+                        .clone()
+                        .ok_or_else(|| CommandError::new("unauthorized", "no owner session"))?,
+                )
+            } else {
+                None
+            };
+            (conn.epoch, conn.transport.clone(), token)
+        };
+        let (status, bytes) = dispatch(
+            transport,
+            method,
+            uri,
+            token.as_ref().map(|t| t.as_str()),
+            body,
+        )
+        .await?;
+        if status.is_success() {
+            return Ok((epoch, bytes));
+        }
+        if owner && matches!(status, StatusCode::UNAUTHORIZED | StatusCode::LOCKED) {
+            // Expired session, or the vault was locked from elsewhere (e.g. the CLI).
+            let mut conn = self.conn.lock().await;
+            if conn.epoch == epoch {
+                conn.session = None;
+            }
+        }
+        Err(api_error(status, &bytes))
     }
 
     async fn send(
@@ -180,55 +483,22 @@ impl Backend {
         uri: &str,
         owner: bool,
         body: Option<Value>,
-    ) -> CommandResult<Vec<u8>> {
-        let mut req = Request::builder().method(method).uri(uri);
-        if owner {
-            let session = self.session.lock().await;
-            let token = session
-                .as_ref()
-                .ok_or_else(|| CommandError::new("unauthorized", "no owner session"))?;
-            req = req.header(header::AUTHORIZATION, format!("Bearer {}", token.as_str()));
-        }
-        let body = match body {
-            Some(v) => {
-                req = req.header(header::CONTENT_TYPE, "application/json");
-                // The JSON may hold a password or a secret value: wipe our copy once sent.
-                Body::from(Zeroizing::new(v.to_string()).as_bytes().to_vec())
-            }
-            None => Body::empty(),
-        };
-        let mut req = req.body(body).map_err(CommandError::internal)?;
-        // In-process calls have no socket; give extractors such as a per-IP rate limiter
-        // the loopback address they would see over the local HTTPS server.
-        req.extensions_mut()
-            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+    ) -> CommandResult<Zeroizing<Vec<u8>>> {
+        self.request(method, uri, owner, body)
+            .await
+            .map(|(_, bytes)| bytes)
+    }
 
-        let res = self
-            .app
-            .clone()
-            .oneshot(req)
-            .await
-            .map_err(CommandError::internal)?;
-        let status = res.status();
-        let bytes = res
-            .into_body()
-            .collect()
-            .await
-            .map_err(CommandError::internal)?
-            .to_bytes()
-            .to_vec();
-        if status.is_success() {
-            return Ok(bytes);
+    async fn set_session(&self, epoch: u64, token: String) {
+        let token = Zeroizing::new(token);
+        let mut conn = self.conn.lock().await;
+        if conn.epoch == epoch {
+            conn.session = Some(token);
         }
-        if owner && matches!(status, StatusCode::UNAUTHORIZED | StatusCode::LOCKED) {
-            // Expired session, or the vault was locked from elsewhere (e.g. the CLI).
-            *self.session.lock().await = None;
-        }
-        let message = serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
-            .unwrap_or_else(|| status.to_string());
-        Err(CommandError::new(code_for(status), message))
+    }
+
+    async fn drop_session(&self) {
+        self.conn.lock().await.session = None;
     }
 
     async fn json<T: DeserializeOwned>(
@@ -238,25 +508,31 @@ impl Backend {
         owner: bool,
         body: Option<Value>,
     ) -> CommandResult<T> {
-        let bytes = Zeroizing::new(self.send(method, uri, owner, body).await?);
+        let bytes = self.send(method, uri, owner, body).await?;
         serde_json::from_slice(&bytes).map_err(CommandError::internal)
     }
 
     pub async fn status(&self) -> CommandResult<VaultStatus> {
         let api: VaultStatus = self.json(Method::GET, "/v1/vault", false, None).await?;
-        let has_session = self.session.lock().await.is_some();
+        let has_session = self.conn.lock().await.session.is_some();
         Ok(VaultStatus {
-            initialized: api.initialized,
             unlocked: api.unlocked && has_session,
+            ..api
         })
     }
 
-    pub async fn init(&self, password: Zeroizing<String>) -> CommandResult<InitResult> {
-        let body = json!({ "password": password.as_str() });
-        let res: InitResponse = self
-            .json(Method::POST, "/v1/vault/init", false, Some(body))
+    pub async fn init(
+        &self,
+        username: &str,
+        password: Zeroizing<String>,
+    ) -> CommandResult<InitResult> {
+        let username = normalize_username(username)?;
+        let body = json!({ "username": username, "password": password.as_str() });
+        let (epoch, bytes) = self
+            .request(Method::POST, "/v1/vault/init", false, Some(body))
             .await?;
-        *self.session.lock().await = Some(Zeroizing::new(res.token));
+        let res: InitResponse = serde_json::from_slice(&bytes).map_err(CommandError::internal)?;
+        self.set_session(epoch, res.token).await;
         Ok(InitResult {
             recovery_phrase: res.recovery_phrase,
         })
@@ -271,16 +547,17 @@ impl Backend {
             UnlockMethod::Password => json!({ "password": secret.as_str() }),
             UnlockMethod::RecoveryPhrase => json!({ "recovery_phrase": secret.as_str() }),
         };
-        let res: TokenResponse = self
-            .json(Method::POST, "/v1/vault/unlock", false, Some(body))
+        let (epoch, bytes) = self
+            .request(Method::POST, "/v1/vault/unlock", false, Some(body))
             .await?;
-        *self.session.lock().await = Some(Zeroizing::new(res.token));
+        let res: TokenResponse = serde_json::from_slice(&bytes).map_err(CommandError::internal)?;
+        self.set_session(epoch, res.token).await;
         Ok(())
     }
 
     pub async fn lock(&self) -> CommandResult<()> {
         let res = self.send(Method::POST, "/v1/vault/lock", true, None).await;
-        *self.session.lock().await = None;
+        self.drop_session().await;
         match res {
             // Already locked or session gone: the outcome the user asked for.
             Err(e) if e.code == "unauthorized" || e.code == "locked" => Ok(()),
@@ -391,24 +668,59 @@ impl Backend {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerMode {
+    Local,
+    Remote,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ServerInfo {
+    /// Of the embedded server (`127.0.0.1:7700`), in every mode.
     pub address: String,
-    /// SHA-256 of the local certificate, to pin with `darkey login --fingerprint`.
+    /// Local mode: SHA-256 of the embedded server's certificate, to pin with
+    /// `darkey login --fingerprint`. Remote mode: the configured pin, or empty.
     pub fingerprint: String,
+    /// The embedded server is serving the CLI.
     pub listening: bool,
     /// Why the HTTPS server could not start (port taken, ...). The UI still works in-process.
     pub error: Option<String>,
     pub data_dir: PathBuf,
+    /// `None` until a server is chosen.
+    pub mode: Option<ServerMode>,
+    /// Remote mode only.
+    pub url: Option<String>,
 }
 
-/// Opens (or creates) the local vault in `data_dir` and serves it over HTTPS on `addr`.
+/// Opens (or creates) the local vault in `data_dir`, serves it over HTTPS on `addr` and
+/// returns a backend bound to it in-process, without reading or writing `server.json`.
 /// Must run inside a Tokio runtime.
 pub async fn start_local(
     data_dir: &Path,
     kdf: KdfParams,
     addr: SocketAddr,
 ) -> Result<(Backend, ServerInfo), Box<dyn std::error::Error + Send + Sync>> {
+    let local = start_embedded(data_dir, kdf, addr).await?;
+    let backend = Backend::with(
+        Transport::InProcess(local.app.clone()),
+        Some(ServerConfig::Local),
+        Some(Host {
+            data_dir: data_dir.to_owned(),
+            kdf,
+            local_addr: addr,
+        }),
+    );
+    *backend.local.lock().await = Some(local);
+    let info = backend.server_info().await;
+    Ok((backend, info))
+}
+
+async fn start_embedded(
+    data_dir: &Path,
+    kdf: KdfParams,
+    addr: SocketAddr,
+) -> Result<LocalServer, Box<dyn std::error::Error + Send + Sync>> {
     std::fs::create_dir_all(data_dir)?;
     let tls = tls::load_or_generate(&data_dir.join("cert.pem"), &data_dir.join("key.pem"), true)?;
     let db = open_db(&data_dir.join("darkey.db")).await?;
@@ -432,16 +744,18 @@ pub async fn start_local(
         Err(e) => (addr.to_string(), false, Some(e.to_string())),
     };
 
-    Ok((
-        Backend::new(app),
-        ServerInfo {
+    Ok(LocalServer {
+        app,
+        info: ServerInfo {
             address,
             fingerprint: tls.fingerprint,
             listening,
             error,
             data_dir: data_dir.to_owned(),
+            mode: None,
+            url: None,
         },
-    ))
+    })
 }
 
 fn bind(addr: SocketAddr) -> std::io::Result<TcpListener> {
@@ -481,15 +795,16 @@ mod tests {
             b.status().await.unwrap(),
             VaultStatus {
                 initialized: false,
-                unlocked: false
+                unlocked: false,
+                username: None
             }
         );
         assert_eq!(b.projects().await.unwrap_err().code, "unauthorized");
 
-        let init = b.init(z(PW)).await.unwrap();
+        let init = b.init("Ada", z(PW)).await.unwrap();
         assert_eq!(init.recovery_phrase.split(' ').count(), 13);
         assert!(b.status().await.unwrap().unlocked);
-        assert_eq!(b.init(z(PW)).await.unwrap_err().code, "conflict");
+        assert_eq!(b.init("Ada", z(PW)).await.unwrap_err().code, "conflict");
 
         let p = b.create_project("billing").await.unwrap();
         assert_eq!(
@@ -568,7 +883,7 @@ mod tests {
     #[tokio::test]
     async fn lock_and_unlock() {
         let (b, _dir) = backend().await;
-        let phrase = b.init(z(PW)).await.unwrap().recovery_phrase;
+        let phrase = b.init("Ada", z(PW)).await.unwrap().recovery_phrase;
         b.create_project("p").await.unwrap();
 
         b.lock().await.unwrap();
@@ -576,7 +891,8 @@ mod tests {
             b.status().await.unwrap(),
             VaultStatus {
                 initialized: true,
-                unlocked: false
+                unlocked: false,
+                username: Some("Ada".into())
             }
         );
         assert_eq!(b.projects().await.unwrap_err().code, "unauthorized");
@@ -611,7 +927,10 @@ mod tests {
     #[tokio::test]
     async fn short_password_is_rejected() {
         let (b, _dir) = backend().await;
-        assert_eq!(b.init(z("short")).await.unwrap_err().code, "bad_request");
+        assert_eq!(
+            b.init("Ada", z("short")).await.unwrap_err().code,
+            "bad_request"
+        );
         assert!(!b.status().await.unwrap().initialized);
     }
 
@@ -622,7 +941,7 @@ mod tests {
         let app = router(AppState::new(db, KdfParams::INSECURE_FOR_TESTS));
         let ui = Backend::new(app.clone());
         let cli = Backend::new(app);
-        ui.init(z(PW)).await.unwrap();
+        ui.init("Ada", z(PW)).await.unwrap();
         cli.unlock(UnlockMethod::Password, z(PW)).await.unwrap();
         cli.lock().await.unwrap();
 
@@ -692,5 +1011,341 @@ mod tests {
         let _ = tls.read_to_string(&mut res).await;
         assert!(res.starts_with("HTTP/1.1 200"), "{res}");
         assert!(res.contains(r#""initialized":false"#), "{res}");
+    }
+}
+
+/// Helpers to stand up a real darkey-api over TLS, as on a VPS. Shared with the IPC tests.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    pub const ANY: SocketAddr =
+        SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
+
+    pub struct RemoteApi {
+        /// In-process access to the same `AppState`, standing for another client (the CLI).
+        pub admin: Backend,
+        pub url: String,
+        /// Lowercase hex, as darkey-api reports it.
+        pub fingerprint: String,
+        _dir: tempfile::TempDir,
+    }
+
+    pub async fn remote_api() -> RemoteApi {
+        let dir = tempfile::tempdir().unwrap();
+        let (admin, info) = start_local(dir.path(), KdfParams::INSECURE_FOR_TESTS, ANY)
+            .await
+            .unwrap();
+        assert!(info.listening, "{:?}", info.error);
+        RemoteApi {
+            admin,
+            url: format!("https://{}", info.address),
+            fingerprint: info.fingerprint,
+            _dir: dir,
+        }
+    }
+
+    /// A backend as the app opens it: reads `server.json` in its own data dir.
+    pub async fn app_backend() -> (Backend, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let b = Backend::open(dir.path(), KdfParams::INSECURE_FOR_TESTS, ANY)
+            .await
+            .unwrap();
+        (b, dir)
+    }
+
+    pub fn colons(hex: &str) -> String {
+        crate::tls::format_fingerprint(&crate::tls::parse_fingerprint(hex).unwrap())
+    }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use std::sync::Arc;
+
+    use super::test_support::*;
+    use super::*;
+    use crate::server::probe;
+
+    const PW: &str = "correct horse battery";
+
+    fn z(s: &str) -> Zeroizing<String> {
+        Zeroizing::new(s.to_owned())
+    }
+
+    fn remote(url: &str, fingerprint: Option<&str>) -> ServerConfig {
+        ServerConfig::Remote {
+            url: url.to_owned(),
+            fingerprint: fingerprint.map(str::to_owned),
+        }
+    }
+
+    async fn serve_tls(config: rustls::ServerConfig, app: Router) -> String {
+        let listener = bind(ANY).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server =
+            axum_server::from_tcp_rustls(listener, RustlsConfig::from_config(Arc::new(config)))
+                .unwrap();
+        tokio::spawn(server.serve(app.into_make_service()));
+        format!("https://{addr}")
+    }
+
+    fn server_config(
+        dir: &Path,
+        versions: &[&'static rustls::SupportedProtocolVersion],
+    ) -> rustls::ServerConfig {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
+        tls::load_or_generate(&cert, &key, true).unwrap();
+        let certs = CertificateDer::pem_file_iter(&cert)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_file(&key).unwrap();
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(versions)
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn probe_reports_fingerprint_and_status() {
+        let api = remote_api().await;
+        let p = probe(&api.url).await.unwrap();
+        assert_eq!(p.fingerprint, colons(&api.fingerprint));
+        assert_eq!(p.fingerprint.len(), 95);
+        assert!(!p.trusted_by_system, "self-signed");
+        assert_eq!(
+            p.status,
+            VaultStatus {
+                initialized: false,
+                unlocked: false,
+                username: None
+            }
+        );
+
+        api.admin.init("Ada", z(PW)).await.unwrap();
+        let p = probe(&format!("{}/", api.url)).await.unwrap();
+        assert!(p.status.initialized);
+        assert_eq!(p.status.username.as_deref(), Some("Ada"));
+    }
+
+    #[tokio::test]
+    async fn probe_errors_are_coded() {
+        for bad in [
+            "http://127.0.0.1:7700",
+            "127.0.0.1:7700",
+            "https://x.example/api",
+        ] {
+            assert_eq!(probe(bad).await.unwrap_err().code, "invalid_url", "{bad}");
+        }
+
+        let closed = bind(ANY).unwrap().local_addr().unwrap();
+        let err = probe(&format!("https://{closed}")).await.unwrap_err();
+        assert_eq!(err.code, "unreachable", "{err}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let tls12 = serve_tls(
+            server_config(dir.path(), &[&rustls::version::TLS12]),
+            Router::new(),
+        )
+        .await;
+        let err = probe(&tls12).await.unwrap_err();
+        assert_eq!(err.code, "tls", "{err}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let other = serve_tls(
+            server_config(dir.path(), &[&rustls::version::TLS13]),
+            Router::new().route("/v1/vault", axum::routing::get(|| async { "hello" })),
+        )
+        .await;
+        let err = probe(&other).await.unwrap_err();
+        assert_eq!(err.code, "not_darkey", "{err}");
+    }
+
+    #[tokio::test]
+    async fn remote_mode_with_pin() {
+        let api = remote_api().await;
+        let (ui, dir) = app_backend().await;
+        assert_eq!(ui.config().await, None);
+        assert_eq!(ui.status().await.unwrap_err().code, "not_configured");
+        assert!(!ui.server_info().await.listening, "nothing started yet");
+
+        let fp = probe(&api.url).await.unwrap().fingerprint;
+        let status = ui.connect(remote(&api.url, Some(&fp))).await.unwrap();
+        assert!(!status.initialized);
+        assert_eq!(
+            ui.config().await,
+            Some(remote(&api.url, Some(&fp))),
+            "normalized pin"
+        );
+        assert!(dir.path().join("server.json").exists());
+
+        ui.init("  Ada Lovelace ", z(PW)).await.unwrap();
+        assert_eq!(
+            ui.status().await.unwrap(),
+            VaultStatus {
+                initialized: true,
+                unlocked: true,
+                username: Some("Ada Lovelace".into())
+            }
+        );
+        let p = ui.create_project("billing").await.unwrap();
+        ui.put_secret(&p.id, "OPENAI_API_KEY", z("sk-remote"))
+            .await
+            .unwrap();
+        assert_eq!(
+            ui.reveal_secret(&p.id, "OPENAI_API_KEY")
+                .await
+                .unwrap()
+                .as_str(),
+            "sk-remote"
+        );
+        // Same vault, seen from the server's side.
+        assert_eq!(
+            api.admin.status().await.unwrap().username.as_deref(),
+            Some("Ada Lovelace")
+        );
+
+        let info = ui.server_info().await;
+        assert_eq!(info.mode, Some(ServerMode::Remote));
+        assert_eq!(info.url.as_deref(), Some(api.url.as_str()));
+        assert_eq!(info.fingerprint, fp);
+        assert!(
+            !info.listening,
+            "remote mode does not start the embedded server"
+        );
+
+        ui.lock().await.unwrap();
+        assert!(!ui.status().await.unwrap().unlocked);
+        ui.unlock(UnlockMethod::Password, z(PW)).await.unwrap();
+        assert_eq!(ui.projects().await.unwrap().len(), 1);
+
+        // Reopening the app reconnects to the same server, without a session.
+        drop(ui);
+        let ui = Backend::open(dir.path(), KdfParams::INSECURE_FOR_TESTS, ANY)
+            .await
+            .unwrap();
+        assert_eq!(ui.config().await, Some(remote(&api.url, Some(&fp))));
+        let st = ui.status().await.unwrap();
+        assert!(st.initialized && !st.unlocked);
+        assert!(!ui.server_info().await.listening);
+    }
+
+    #[tokio::test]
+    async fn wrong_pin_or_untrusted_certificate_is_rejected() {
+        let api = remote_api().await;
+        let (ui, dir) = app_backend().await;
+
+        let err = ui
+            .connect(remote(&api.url, Some(&"00".repeat(32))))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "fingerprint_mismatch", "{err}");
+        // Without a pin the self-signed certificate fails CA validation.
+        let err = ui.connect(remote(&api.url, None)).await.unwrap_err();
+        assert_eq!(err.code, "tls", "{err}");
+        let err = ui
+            .connect(remote(&api.url, Some("not hex")))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "invalid_fingerprint");
+
+        assert_eq!(ui.config().await, None, "nothing saved on failure");
+        assert!(!dir.path().join("server.json").exists());
+        assert_eq!(ui.status().await.unwrap_err().code, "not_configured");
+    }
+
+    #[tokio::test]
+    async fn remote_session_is_dropped_when_locked_elsewhere() {
+        let api = remote_api().await;
+        let (ui, _dir) = app_backend().await;
+        ui.connect(remote(&api.url, Some(&api.fingerprint)))
+            .await
+            .unwrap();
+        ui.init("Ada", z(PW)).await.unwrap();
+        api.admin
+            .unlock(UnlockMethod::Password, z(PW))
+            .await
+            .unwrap();
+        api.admin.lock().await.unwrap();
+
+        assert_eq!(ui.projects().await.unwrap_err().code, "unauthorized");
+        assert!(!ui.status().await.unwrap().unlocked);
+        assert_eq!(
+            ui.projects().await.unwrap_err().message,
+            "no owner session",
+            "the token was dropped, not just refused"
+        );
+    }
+
+    #[tokio::test]
+    async fn local_mode_is_saved_and_reset() {
+        let api = remote_api().await;
+        let (ui, dir) = app_backend().await;
+        let st = ui.connect(ServerConfig::Local).await.unwrap();
+        assert!(!st.initialized);
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("server.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved, json!({ "mode": "local" }));
+        let info = ui.server_info().await;
+        assert_eq!(info.mode, Some(ServerMode::Local));
+        assert!(info.listening, "{:?}", info.error);
+        assert_eq!(info.fingerprint.len(), 64);
+        assert_eq!(info.url, None);
+
+        ui.init("Ada", z(PW)).await.unwrap();
+        assert!(ui.status().await.unwrap().unlocked);
+
+        // Switching servers drops the session.
+        ui.connect(remote(&api.url, Some(&api.fingerprint)))
+            .await
+            .unwrap();
+        assert!(!ui.status().await.unwrap().initialized);
+        ui.connect(ServerConfig::Local).await.unwrap();
+        assert_eq!(
+            ui.status().await.unwrap(),
+            VaultStatus {
+                initialized: true,
+                unlocked: false,
+                username: Some("Ada".into())
+            },
+            "same embedded vault, no session"
+        );
+        assert_eq!(ui.server_info().await.fingerprint, info.fingerprint);
+
+        ui.reset().await.unwrap();
+        assert_eq!(ui.config().await, None);
+        assert!(!dir.path().join("server.json").exists());
+        assert_eq!(ui.status().await.unwrap_err().code, "not_configured");
+        let after = ui.server_info().await;
+        assert_eq!(after.mode, None);
+        assert!(after.listening, "the embedded server keeps serving the CLI");
+
+        // Reopening with local saved starts the embedded server again.
+        ui.connect(ServerConfig::Local).await.unwrap();
+        drop(ui);
+        let ui = Backend::open(dir.path(), KdfParams::INSECURE_FOR_TESTS, ANY)
+            .await
+            .unwrap();
+        assert_eq!(ui.config().await, Some(ServerConfig::Local));
+        assert!(ui.server_info().await.listening);
+        assert!(ui.status().await.unwrap().initialized);
+    }
+
+    #[tokio::test]
+    async fn username_is_validated_before_sending() {
+        let (b, _dir) = app_backend().await;
+        b.connect(ServerConfig::Local).await.unwrap();
+        for bad in ["", "   ", "a\u{7}b", &"x".repeat(65)] {
+            assert_eq!(b.init(bad, z(PW)).await.unwrap_err().code, "bad_request");
+        }
+        assert!(!b.status().await.unwrap().initialized);
     }
 }

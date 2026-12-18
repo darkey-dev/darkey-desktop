@@ -1,5 +1,7 @@
 pub mod backend;
 pub mod commands;
+pub mod server;
+pub mod tls;
 
 use darkey_core::KdfParams;
 use tauri::ipc::Invoke;
@@ -11,12 +13,15 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let (backend, info) = tauri::async_runtime::block_on(backend::start_local(
+            // Local mode starts the embedded server (the CLI expects it on 7700); remote mode and
+            // first launch start nothing until the UI calls `server_connect`.
+            let backend = tauri::async_runtime::block_on(backend::Backend::open(
                 &data_dir,
                 KdfParams::RECOMMENDED,
                 backend::LOCAL_ADDR,
             ))
             .map_err(|e| e as Box<dyn std::error::Error>)?;
+            let info = tauri::async_runtime::block_on(backend.server_info());
             if let Some(e) = &info.error {
                 eprintln!(
                     "darkey: local HTTPS server not started on {}: {e}",
@@ -24,7 +29,6 @@ pub fn run() {
                 );
             }
             app.manage(backend);
-            app.manage(info);
             app.manage(commands::ClipboardGeneration::default());
             Ok(())
         })
@@ -35,6 +39,10 @@ pub fn run() {
 
 pub fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        commands::server_config,
+        commands::server_probe,
+        commands::server_connect,
+        commands::server_reset,
         commands::vault_status,
         commands::vault_init,
         commands::vault_unlock,
