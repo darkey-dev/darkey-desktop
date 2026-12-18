@@ -1,0 +1,41 @@
+:root {
+  --bg: #0b0809;
+  --surface: #151012;
+  --border: #2a1a1e;
+  --red: #e11d48;
+  --red-hover: #f43f5e;
+  --red-deep: #9f1239;
+  --text: #f5f0f1;
+  --text-muted: #a8949a;
+
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  color: var(--text);
+  background-color: var(--bg);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+}
+
+.container {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 0%, rgba(225, 29, 72, 0.18), transparent 60%);
+}
+
+h1 {
+  font-size: 3rem;
+  margin: 0;
+}
+
+.accent {
+  color: var(--red);
+}
+
+.muted {
+  color: var(--text-muted);
+}
