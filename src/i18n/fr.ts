@@ -236,6 +236,10 @@ const fr = {
     noProjects: "Aucun projet pour l'instant.",
     projectsHint:
       "Facultatif. Sans projet, l'agent demande l'accès quand il en a besoin, et vous répondez dans une fenêtre Oui / Non.",
+    permissions: "Permissions",
+    permKeysList: "Lister les clés",
+    permKeysListHint:
+      "Voit le nom des clés de tous les projets (jamais leur valeur) avec darkey keys, pour demander la bonne sans que vous ayez à la lui dicter.",
     expiry: "Expiration",
     expiryNever: "Jamais",
     expiry1h: "1 heure",

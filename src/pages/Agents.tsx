@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, errorText, loginCommand, type AgentInfo, type CreatedAgent, type Grant, type Project } from "../api";
+import { AGENT_PERMISSIONS, api, errorText, loginCommand, type AgentInfo, type AgentPermission, type CreatedAgent, type Grant, type Project } from "../api";
 import {
   Badge,
   Button,
@@ -122,6 +122,11 @@ export function Agents() {
                             </span>
                           ),
                         )}
+                        {(a.permissions ?? []).map((perm) => (
+                          <Badge key={perm} tone="muted">
+                            {t(PERMISSION_LABELS[perm].label)}
+                          </Badge>
+                        ))}
                         {(a.secret_grants ?? []).map((g) => (
                           <span
                             key={`${g.project_id}/${g.secret_name}`}
@@ -203,6 +208,7 @@ function CreateAgent({
 }) {
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<AgentPermission[]>([]);
   const [expiry, setExpiry] = useState(String(30 * DAY));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -216,7 +222,7 @@ function CreateAgent({
     if (!name.trim()) return setError(t("agents.nameRequired"));
     setBusy(true);
     try {
-      const agent = await api.createAgent(name.trim(), selected, expiry ? Number(expiry) : null);
+      const agent = await api.createAgent(name.trim(), selected, expiry ? Number(expiry) : null, permissions);
       onCreated(name.trim(), agent, selected);
     } catch (err) {
       setError(errorText(err));
@@ -253,6 +259,25 @@ function CreateAgent({
             </div>
           )}
         </fieldset>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-[13px] font-medium">{t("agents.permissions")}</legend>
+          <div className="flex flex-col border border-edge bg-bg py-1">
+            {AGENT_PERMISSIONS.map((perm) => (
+              <Checkbox
+                key={perm}
+                checked={permissions.includes(perm)}
+                onChange={() =>
+                  setPermissions((ps) => (ps.includes(perm) ? ps.filter((x) => x !== perm) : [...ps, perm]))
+                }
+              >
+                <span className="flex flex-col">
+                  <span>{t(PERMISSION_LABELS[perm].label)}</span>
+                  <span className="text-xs leading-relaxed text-muted">{t(PERMISSION_LABELS[perm].hint)}</span>
+                </span>
+              </Checkbox>
+            ))}
+          </div>
+        </fieldset>
         <Field label={t("agents.expiry")}>
           {(id) => (
             <Select id={id} value={expiry} onChange={(e) => setExpiry(e.target.value)}>
@@ -277,6 +302,10 @@ function CreateAgent({
     </Modal>
   );
 }
+
+const PERMISSION_LABELS: Record<AgentPermission, { label: TranslationKey; hint: TranslationKey }> = {
+  "keys.list": { label: "agents.permKeysList", hint: "agents.permKeysListHint" },
+};
 
 function TokenOnce({
   name,

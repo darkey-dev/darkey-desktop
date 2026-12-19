@@ -288,8 +288,11 @@ pub async fn agent_create(
     name: String,
     projects: Vec<String>,
     ttl_secs: Option<i64>,
+    permissions: Option<Vec<String>>,
 ) -> CommandResult<CreatedAgent> {
-    backend.create_agent(&name, &projects, ttl_secs).await
+    backend
+        .create_agent(&name, &projects, ttl_secs, &permissions.unwrap_or_default())
+        .await
 }
 
 #[tauri::command]

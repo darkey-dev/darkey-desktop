@@ -784,8 +784,9 @@ impl Backend {
         name: &str,
         projects: &[String],
         ttl_secs: Option<i64>,
+        permissions: &[String],
     ) -> CommandResult<CreatedAgent> {
-        let body = json!({ "name": name, "projects": projects, "ttl_secs": ttl_secs });
+        let body = json!({ "name": name, "projects": projects, "ttl_secs": ttl_secs, "permissions": permissions });
         self.json(Method::POST, "/v1/agents", true, Some(body))
             .await
     }
@@ -1052,17 +1053,20 @@ mod tests {
         );
 
         let agent = b
-            .create_agent("ci", std::slice::from_ref(&p.id), Some(3600))
+            .create_agent("ci", std::slice::from_ref(&p.id), Some(3600), &[])
             .await
             .unwrap();
         assert!(agent.token.starts_with("dk_agent_"));
         assert!(agent.expires_at.is_some());
         assert_eq!(
-            b.create_agent("", &[], None).await.unwrap_err().code,
+            b.create_agent("", &[], None, &[]).await.unwrap_err().code,
             "bad_request"
         );
         // No project: the agent asks for access through requests.
-        let bare = b.create_agent("bare", &[], None).await.unwrap();
+        let bare = b
+            .create_agent("bare", &[], None, &["keys.list".to_owned()])
+            .await
+            .unwrap();
         let agents = b.agents().await.unwrap();
         assert_eq!(agents.len(), 2);
         let ci = agents.iter().find(|a| a.id == agent.id).unwrap();
@@ -1217,7 +1221,7 @@ mod tests {
             b.put_secret(&p.id, name, z("v-1234567890")).await.unwrap();
         }
         let agent = b
-            .create_agent("claude", std::slice::from_ref(&home.id), None)
+            .create_agent("claude", std::slice::from_ref(&home.id), None, &[])
             .await
             .unwrap();
         let ask = |project: String, secret: &'static str| {

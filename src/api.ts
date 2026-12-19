@@ -54,10 +54,16 @@ export interface SecretGrant {
   expires_at: number;
 }
 
+/** Optional abilities chosen when creating an agent. */
+export type AgentPermission = "keys.list";
+export const AGENT_PERMISSIONS: AgentPermission[] = ["keys.list"];
+
 export interface AgentInfo {
   id: string;
   name: string;
   projects: string[];
+  /** Absent from servers that predate permissions. */
+  permissions?: AgentPermission[];
   grants: Grant[];
   /** Absent from servers that predate per-secret grants. */
   secret_grants?: SecretGrant[];
@@ -203,8 +209,8 @@ export const api = {
   copyText: (text: string) => call<number>("clipboard_copy", { text }, false),
 
   agents: () => call<AgentInfo[]>("agents_list"),
-  createAgent: (name: string, projects: string[], ttlSecs: number | null) =>
-    call<CreatedAgent>("agent_create", { name, projects, ttlSecs }),
+  createAgent: (name: string, projects: string[], ttlSecs: number | null, permissions: AgentPermission[]) =>
+    call<CreatedAgent>("agent_create", { name, projects, ttlSecs, permissions }),
   revokeAgent: (id: string) => call<void>("agent_revoke", { id }),
 
   accessRequests: () => call<AccessRequest[]>("access_requests_pending"),
