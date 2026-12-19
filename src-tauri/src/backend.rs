@@ -1058,12 +1058,17 @@ mod tests {
         assert!(agent.token.starts_with("dk_agent_"));
         assert!(agent.expires_at.is_some());
         assert_eq!(
-            b.create_agent("x", &[], None).await.unwrap_err().code,
+            b.create_agent("", &[], None).await.unwrap_err().code,
             "bad_request"
         );
+        // No project: the agent asks for access through requests.
+        let bare = b.create_agent("bare", &[], None).await.unwrap();
         let agents = b.agents().await.unwrap();
-        assert_eq!(agents.len(), 1);
-        assert_eq!(agents[0].projects, std::slice::from_ref(&p.id));
+        assert_eq!(agents.len(), 2);
+        let ci = agents.iter().find(|a| a.id == agent.id).unwrap();
+        assert_eq!(ci.projects, std::slice::from_ref(&p.id));
+        let bare = agents.iter().find(|a| a.id == bare.id).unwrap();
+        assert!(bare.projects.is_empty());
         b.revoke_agent(&agent.id).await.unwrap();
         assert!(b.agents().await.unwrap()[0].revoked_at.is_some());
 

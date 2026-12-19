@@ -214,7 +214,6 @@ function CreateAgent({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) return setError(t("agents.nameRequired"));
-    if (selected.length === 0) return setError(t("agents.projectsRequired"));
     setBusy(true);
     try {
       const agent = await api.createAgent(name.trim(), selected, expiry ? Number(expiry) : null);
@@ -240,7 +239,8 @@ function CreateAgent({
           )}
         </Field>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-[13px] font-medium">{t("agents.projects")}</legend>
+          <legend className="mb-1 text-[13px] font-medium">{t("agents.projects")}</legend>
+          <p className="mb-2 text-xs leading-relaxed text-muted">{t("agents.projectsHint")}</p>
           {projects.length === 0 ? (
             <p className="text-sm text-muted">{t("agents.noProjects")}</p>
           ) : (
@@ -269,7 +269,7 @@ function CreateAgent({
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" disabled={busy || !name.trim() || selected.length === 0}>
+          <Button type="submit" disabled={busy || !name.trim()}>
             {t("common.create")}
           </Button>
         </div>

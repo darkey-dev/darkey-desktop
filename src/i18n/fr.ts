@@ -233,8 +233,9 @@ const fr = {
     namePlaceholder: "ex. claude-code-laptop",
     nameRequired: "Donnez un nom à l'agent.",
     projects: "Projets accessibles",
-    projectsRequired: "Choisissez au moins un projet.",
-    noProjects: "Créez d'abord un projet.",
+    noProjects: "Aucun projet pour l'instant.",
+    projectsHint:
+      "Facultatif. Sans projet, l'agent demande l'accès quand il en a besoin, et vous répondez dans une fenêtre Oui / Non.",
     expiry: "Expiration",
     expiryNever: "Jamais",
     expiry1h: "1 heure",
