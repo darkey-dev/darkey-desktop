@@ -8,6 +8,7 @@
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 
+use crate::files;
 use crate::server::{self, Remote, ServerConfig};
 
 use axum::Router;
@@ -69,6 +70,7 @@ fn code_for(status: StatusCode) -> &'static str {
         StatusCode::LOCKED => "locked",
         StatusCode::PRECONDITION_FAILED => "not_initialized",
         StatusCode::TOO_MANY_REQUESTS => "too_many_requests",
+        StatusCode::PAYLOAD_TOO_LARGE => "file_too_large",
         _ => "internal",
     }
 }
@@ -120,11 +122,35 @@ pub struct Project {
     pub rotated_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SecretKind {
+    /// Older servers send no kind: everything was text.
+    #[default]
+    Text,
+    File,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretMeta {
     pub name: String,
+    #[serde(default)]
+    pub kind: SecretKind,
+    /// Files only: the original name, e.g. `AuthKey_ABC123.p8`.
+    #[serde(default)]
+    pub filename: Option<String>,
+    /// Files only: decoded size in bytes.
+    #[serde(default)]
+    pub size: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Grant {
+    pub project_id: String,
+    /// `None`: permanent. Otherwise a temporary grant, typically from an approved request.
+    pub expires_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -132,6 +158,8 @@ pub struct AgentInfo {
     pub id: String,
     pub name: String,
     pub projects: Vec<String>,
+    #[serde(default)]
+    pub grants: Vec<Grant>,
     pub created_at: i64,
     pub expires_at: Option<i64>,
     pub revoked_at: Option<i64>,
@@ -166,9 +194,39 @@ struct TokenResponse {
     token: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccessRequest {
+    pub id: String,
+    pub agent_id: String,
+    pub agent_name: String,
+    pub project_id: String,
+    pub project_name: String,
+    /// Written by the agent: the UI shows it as plain text only.
+    pub reason: String,
+    /// How long access lasts if approved.
+    pub ttl_secs: i64,
+    pub status: String,
+    pub created_at: i64,
+    /// When the request stops waiting for an answer.
+    pub expires_at: i64,
+}
+
 #[derive(Deserialize)]
 struct SecretValue {
-    value: String,
+    #[serde(default)]
+    kind: SecretKind,
+    value: Option<String>,
+    filename: Option<String>,
+    content_b64: Option<String>,
+}
+
+/// A decrypted secret, wiped from memory when dropped.
+enum Revealed {
+    Text(Zeroizing<String>),
+    File {
+        filename: String,
+        bytes: Zeroizing<Vec<u8>>,
+    },
 }
 
 /// Percent-encodes one path segment so a name can never add segments or a query to the URI.
@@ -616,14 +674,71 @@ impl Backend {
             .map(|_| ())
     }
 
+    /// Uploads a file read here, by path: its bytes never go through the webview.
+    pub async fn put_secret_file(
+        &self,
+        project_id: &str,
+        name: &str,
+        path: &Path,
+    ) -> CommandResult<()> {
+        use base64::Engine;
+        let (filename, bytes) = files::read(path)?;
+        let content_b64 =
+            Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(bytes.as_slice()));
+        let uri = format!("/v1/projects/{}/secrets/{}", seg(project_id), seg(name));
+        let body =
+            json!({ "kind": "file", "filename": filename, "content_b64": content_b64.as_str() });
+        self.send(Method::PUT, &uri, true, Some(body))
+            .await
+            .map(|_| ())
+    }
+
+    async fn reveal(&self, project_id: &str, name: &str) -> CommandResult<Revealed> {
+        use base64::Engine;
+        let uri = format!("/v1/projects/{}/secrets/{}", seg(project_id), seg(name));
+        let res: SecretValue = self.json(Method::GET, &uri, true, None).await?;
+        let value = res.value.map(Zeroizing::new);
+        let content_b64 = res.content_b64.map(Zeroizing::new);
+        match (res.kind, value, res.filename, content_b64) {
+            (SecretKind::Text, Some(value), _, _) => Ok(Revealed::Text(value)),
+            (SecretKind::File, _, Some(filename), Some(b64)) => {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(b64.as_bytes())
+                    .map_err(CommandError::internal)?;
+                Ok(Revealed::File {
+                    filename,
+                    bytes: Zeroizing::new(bytes),
+                })
+            }
+            _ => Err(CommandError::internal("unexpected secret shape")),
+        }
+    }
+
+    /// Text secrets only: a file is exported to disk, never shown or copied as text.
     pub async fn reveal_secret(
         &self,
         project_id: &str,
         name: &str,
     ) -> CommandResult<Zeroizing<String>> {
-        let uri = format!("/v1/projects/{}/secrets/{}", seg(project_id), seg(name));
-        let res: SecretValue = self.json(Method::GET, &uri, true, None).await?;
-        Ok(Zeroizing::new(res.value))
+        match self.reveal(project_id, name).await? {
+            Revealed::Text(value) => Ok(value),
+            Revealed::File { .. } => Err(CommandError::new(
+                "is_file",
+                "this secret is a file: export it instead",
+            )),
+        }
+    }
+
+    /// File secrets only: the original file name and the decoded bytes.
+    pub async fn reveal_file(
+        &self,
+        project_id: &str,
+        name: &str,
+    ) -> CommandResult<(String, Zeroizing<Vec<u8>>)> {
+        match self.reveal(project_id, name).await? {
+            Revealed::File { filename, bytes } => Ok((filename, bytes)),
+            Revealed::Text(_) => Err(CommandError::new("not_file", "this secret is not a file")),
+        }
     }
 
     pub async fn delete_secret(&self, project_id: &str, name: &str) -> CommandResult<()> {
@@ -653,6 +768,50 @@ impl Backend {
         self.send(Method::DELETE, &uri, true, None)
             .await
             .map(|_| ())
+    }
+
+    /// Oldest first.
+    pub async fn access_requests_pending(&self) -> CommandResult<Vec<AccessRequest>> {
+        self.json(
+            Method::GET,
+            "/v1/access-requests?status=pending",
+            true,
+            None,
+        )
+        .await
+    }
+
+    pub async fn approve_access_request(&self, id: &str) -> CommandResult<()> {
+        let uri = format!("/v1/access-requests/{}/approve", seg(id));
+        self.send(Method::POST, &uri, true, None).await.map(|_| ())
+    }
+
+    pub async fn deny_access_request(&self, id: &str) -> CommandResult<()> {
+        let uri = format!("/v1/access-requests/{}/deny", seg(id));
+        self.send(Method::POST, &uri, true, None).await.map(|_| ())
+    }
+
+    pub async fn has_session(&self) -> bool {
+        self.conn.lock().await.session.is_some()
+    }
+
+    /// Calls the API with another bearer token, standing for an agent or the CLI.
+    #[cfg(test)]
+    pub(crate) async fn raw(
+        &self,
+        method: Method,
+        uri: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let transport = self.conn.lock().await.transport.clone();
+        let (status, bytes) = dispatch(transport, method, uri, Some(token), body)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     pub async fn audit(
@@ -932,6 +1091,159 @@ mod tests {
             "bad_request"
         );
         assert!(!b.status().await.unwrap().initialized);
+    }
+
+    #[tokio::test]
+    async fn file_secrets_round_trip() {
+        let (b, dir) = backend().await;
+        b.init("Ada", z(PW)).await.unwrap();
+        let p = b.create_project("ios").await.unwrap();
+        let key = dir.path().join("AuthKey_ABC123.p8");
+        let pem = b"-----BEGIN PRIVATE KEY-----\nMIGT\0\xff\n-----END PRIVATE KEY-----\n";
+        std::fs::write(&key, pem).unwrap();
+
+        b.put_secret_file(&p.id, "APPLE_AUTH_KEY", &key)
+            .await
+            .unwrap();
+        b.put_secret(&p.id, "TEAM_ID", z("ABCDE12345"))
+            .await
+            .unwrap();
+        let list = b.secrets(&p.id).await.unwrap();
+        assert_eq!(list[0].name, "APPLE_AUTH_KEY");
+        assert_eq!(list[0].kind, SecretKind::File);
+        assert_eq!(list[0].filename.as_deref(), Some("AuthKey_ABC123.p8"));
+        assert_eq!(list[0].size, Some(pem.len() as i64));
+        assert_eq!(list[1].kind, SecretKind::Text);
+        assert_eq!(list[1].filename, None);
+
+        let (filename, bytes) = b.reveal_file(&p.id, "APPLE_AUTH_KEY").await.unwrap();
+        assert_eq!(filename, "AuthKey_ABC123.p8");
+        assert_eq!(bytes.as_slice(), pem);
+        assert_eq!(
+            b.reveal_secret(&p.id, "APPLE_AUTH_KEY")
+                .await
+                .unwrap_err()
+                .code,
+            "is_file"
+        );
+        assert_eq!(
+            b.reveal_file(&p.id, "TEAM_ID").await.unwrap_err().code,
+            "not_file"
+        );
+
+        // Replacing with a new file, then with text, changes the kind.
+        let p12 = dir.path().join("cert.p12");
+        std::fs::write(&p12, [0u8, 1, 2]).unwrap();
+        b.put_secret_file(&p.id, "APPLE_AUTH_KEY", &p12)
+            .await
+            .unwrap();
+        let (filename, bytes) = b.reveal_file(&p.id, "APPLE_AUTH_KEY").await.unwrap();
+        assert_eq!(
+            (filename.as_str(), bytes.as_slice()),
+            ("cert.p12", &[0u8, 1, 2][..])
+        );
+
+        let big = dir.path().join("big.bin");
+        std::fs::write(&big, vec![1u8; files::MAX_FILE_SIZE as usize + 1]).unwrap();
+        assert_eq!(
+            b.put_secret_file(&p.id, "BIG", &big)
+                .await
+                .unwrap_err()
+                .code,
+            "file_too_large"
+        );
+        assert_eq!(
+            b.put_secret_file(&p.id, "GONE", &dir.path().join("nope"))
+                .await
+                .unwrap_err()
+                .code,
+            "file_unreadable"
+        );
+        assert_eq!(b.secrets(&p.id).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn access_requests_are_approved_or_denied() {
+        let (b, _dir) = backend().await;
+        b.init("Ada", z(PW)).await.unwrap();
+        let home = b.create_project("home").await.unwrap();
+        let ios = b.create_project("ios").await.unwrap();
+        let web = b.create_project("web").await.unwrap();
+        let agent = b
+            .create_agent("claude", std::slice::from_ref(&home.id), None)
+            .await
+            .unwrap();
+        let ask = |project: String| {
+            let b = &b;
+            let token = agent.token.clone();
+            async move {
+                b.raw(
+                    Method::POST,
+                    "/v1/agent/access-requests",
+                    &token,
+                    Some(json!({ "project": project, "reason": "Publier\nla build", "ttl_secs": 3600 })),
+                )
+                .await
+            }
+        };
+        let (status, first) = ask("ios".into()).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{first}");
+        let (_, second) = ask(web.id.clone()).await;
+
+        let mut pending = b.access_requests_pending().await.unwrap();
+        assert_eq!(pending.len(), 2);
+        // Same second: the API's tie-break is the random id.
+        if pending[0].id != first["id"].as_str().unwrap() {
+            pending.reverse();
+        }
+        assert_eq!(pending[1].id, second["id"].as_str().unwrap());
+        assert_eq!(pending[0].agent_name, "claude");
+        assert_eq!(pending[0].project_name, "ios");
+        assert_eq!(pending[0].reason, "Publier\nla build");
+        assert_eq!(pending[0].ttl_secs, 3600);
+        assert_eq!(pending[0].status, "pending");
+
+        b.approve_access_request(&pending[0].id).await.unwrap();
+        b.deny_access_request(&pending[1].id).await.unwrap();
+        assert!(b.access_requests_pending().await.unwrap().is_empty());
+        assert_eq!(
+            b.approve_access_request(&pending[1].id)
+                .await
+                .unwrap_err()
+                .code,
+            "conflict"
+        );
+        assert_eq!(
+            b.deny_access_request("nope").await.unwrap_err().code,
+            "not_found"
+        );
+
+        let agents = b.agents().await.unwrap();
+        let grants = &agents[0].grants;
+        assert_eq!(grants.len(), 2);
+        let temp = grants.iter().find(|g| g.project_id == ios.id).unwrap();
+        assert!(temp.expires_at.is_some());
+        let perm = grants.iter().find(|g| g.project_id == home.id).unwrap();
+        assert_eq!(perm.expires_at, None);
+        assert!(!agents[0].projects.contains(&web.id));
+
+        let uri = format!(
+            "/v1/agent/access-requests/{}",
+            second["id"].as_str().unwrap()
+        );
+        let (_, seen) = b.raw(Method::GET, &uri, &agent.token, None).await;
+        assert_eq!(seen["status"], "denied");
+
+        let actions: Vec<_> = b
+            .audit(Some(50), None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.action)
+            .collect();
+        for a in ["access.request", "access.approve", "access.deny"] {
+            assert!(actions.iter().any(|x| x == a), "{a}");
+        }
     }
 
     #[tokio::test]

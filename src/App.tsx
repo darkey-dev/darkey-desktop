@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, errorText, onSessionLost, type Project, type ServerConfig, type VaultStatus } from "./api";
+import { AccessRequests } from "./components/AccessRequests";
 import { Layout, type Page } from "./components/Layout";
 import { Button, ToastProvider } from "./components/ui";
 import { t } from "./i18n";
@@ -122,6 +123,7 @@ export default function App() {
         {page === "agents" && <Agents />}
         {page === "audit" && <Audit />}
         {page === "settings" && <Settings onChangeServer={changeServer} />}
+        <AccessRequests />
       </Layout>
     );
   }

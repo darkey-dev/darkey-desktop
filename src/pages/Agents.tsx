@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, errorText, type AgentInfo, type CreatedAgent, type Project } from "../api";
+import { api, errorText, type AgentInfo, type CreatedAgent, type Grant, type Project } from "../api";
 import {
   Badge,
   Button,
@@ -35,6 +35,11 @@ const EXPIRIES: { secs: number | null; label: TranslationKey }[] = [
   { secs: 90 * DAY, label: "agents.expiry90d" },
   { secs: 365 * DAY, label: "agents.expiry365d" },
 ];
+
+/** Older servers send no grants: every project was then permanent. */
+function grantsOf(a: AgentInfo): Grant[] {
+  return a.grants?.length ? a.grants : a.projects.map((project_id) => ({ project_id, expires_at: null }));
+}
 
 function agentStatus(a: AgentInfo) {
   if (a.revoked_at) return <Badge tone="bad">{t("agents.statusRevoked")}</Badge>;
@@ -101,11 +106,22 @@ export function Agents() {
                         {a.expires_at ? t("agents.expires", { date: formatDate(a.expires_at) }) : t("agents.noExpiry")}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {a.projects.map((p) => (
-                          <Badge key={p} tone="muted">
-                            {projectName(p)}
-                          </Badge>
-                        ))}
+                        {grantsOf(a).map((g) =>
+                          g.expires_at === null ? (
+                            <Badge key={g.project_id} tone="muted">
+                              {projectName(g.project_id)}
+                            </Badge>
+                          ) : (
+                            <span
+                              key={g.project_id}
+                              title={t("agents.grantTemporary")}
+                              className="inline-flex items-center gap-1.5 border border-warn/45 px-1.5 py-[3px] font-mono text-[11px] leading-none whitespace-nowrap text-warn"
+                            >
+                              <Icon name="clock" className="h-3 w-3" />
+                              {t("agents.grantUntil", { project: projectName(g.project_id), date: formatDate(g.expires_at) })}
+                            </span>
+                          ),
+                        )}
                       </div>
                     </div>
                     {!a.revoked_at && (

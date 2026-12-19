@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { t, tMaybe } from "./i18n";
 
 export interface VaultStatus {
@@ -24,14 +25,33 @@ export interface Project {
 
 export interface SecretMeta {
   name: string;
+  kind: "text" | "file";
+  /** Files only. */
+  filename: string | null;
+  /** Files only, in bytes. */
+  size: number | null;
   created_at: number;
   updated_at: number;
+}
+
+/** A file the user picked or dropped: the webview only knows its path, never its content. */
+export interface PickedFile {
+  path: string;
+  filename: string;
+  size: number;
+}
+
+export interface Grant {
+  project_id: string;
+  /** null: permanent. */
+  expires_at: number | null;
 }
 
 export interface AgentInfo {
   id: string;
   name: string;
   projects: string[];
+  grants: Grant[];
   created_at: number;
   expires_at: number | null;
   revoked_at: number | null;
@@ -51,6 +71,21 @@ export interface AuditEntry {
   project_id: string | null;
   secret_name: string | null;
   allowed: boolean;
+}
+
+export interface AccessRequest {
+  id: string;
+  agent_id: string;
+  agent_name: string;
+  project_id: string;
+  project_name: string;
+  /** Written by the agent: render as plain text only. */
+  reason: string;
+  ttl_secs: number;
+  status: string;
+  created_at: number;
+  /** When the request stops waiting for an answer. */
+  expires_at: number;
 }
 
 export interface ServerInfo {
@@ -130,6 +165,14 @@ export const api = {
   /** The value goes from Rust to the clipboard; the webview never receives it. */
   copySecret: (projectId: string, name: string) => call<number>("secret_copy", { projectId, name }),
   deleteSecret: (projectId: string, name: string) => call<void>("secret_delete", { projectId, name }),
+  /** Native picker; null when cancelled. */
+  pickFile: () => call<PickedFile | null>("secret_pick_file", undefined, false),
+  inspectFile: (path: string) => call<PickedFile>("file_inspect", { path }, false),
+  /** Rust reads the file and uploads it. */
+  putSecretFile: (projectId: string, name: string, path: string) =>
+    call<void>("secret_put_file", { projectId, name, path }),
+  /** Native save dialog, then Rust writes the file (0600). Returns the path, or null when cancelled. */
+  exportSecret: (projectId: string, name: string) => call<string | null>("secret_export", { projectId, name }),
   copyText: (text: string) => call<number>("clipboard_copy", { text }, false),
 
   agents: () => call<AgentInfo[]>("agents_list"),
@@ -137,10 +180,38 @@ export const api = {
     call<CreatedAgent>("agent_create", { name, projects, ttlSecs }),
   revokeAgent: (id: string) => call<void>("agent_revoke", { id }),
 
+  accessRequests: () => call<AccessRequest[]>("access_requests_pending"),
+  approveAccess: (id: string) => call<void>("access_request_approve", { id }),
+  denyAccess: (id: string) => call<void>("access_request_deny", { id }),
+
   audit: (limit: number, beforeId?: number) => call<AuditEntry[]>("audit_list", { limit, beforeId }),
   serverInfo: () => call<ServerInfo>("server_info", undefined, false),
 };
 
+/** Pushed by Rust every time the pending list changes, while the vault is unlocked. */
+export function onAccessRequests(fn: (list: AccessRequest[]) => void): () => void {
+  const off = listen<AccessRequest[]>("access-request", (e) => fn(e.payload));
+  return () => {
+    off.then((f) => f()).catch(() => {});
+  };
+}
+
+/** Paths of files dropped on the window, and whether one is being dragged over it. */
+export function onFileDrop(handlers: { over: (on: boolean) => void; drop: (paths: string[]) => void }): () => void {
+  const offs = [
+    listen("tauri://drag-enter", () => handlers.over(true)),
+    listen("tauri://drag-leave", () => handlers.over(false)),
+    listen<{ paths: string[] }>("tauri://drag-drop", (e) => {
+      handlers.over(false);
+      handlers.drop(e.payload.paths ?? []);
+    }),
+  ];
+  return () => {
+    offs.forEach((p) => p.then((f) => f()).catch(() => {}));
+  };
+}
+
+export const MAX_FILE_SIZE = 1024 * 1024;
 export const MIN_PASSWORD_LEN = 12;
 export const MAX_USERNAME_LEN = 64;
 export const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]{0,127}$/;

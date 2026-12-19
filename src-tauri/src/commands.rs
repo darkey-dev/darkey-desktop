@@ -8,10 +8,12 @@ use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use zeroize::Zeroizing;
 
+use crate::access::AccessPoller;
 use crate::backend::{
-    AgentInfo, AuditEntry, Backend, CommandError, CommandResult, CreatedAgent, InitResult, Project,
-    SecretMeta, ServerInfo, UnlockMethod, VaultStatus,
+    AccessRequest, AgentInfo, AuditEntry, Backend, CommandError, CommandResult, CreatedAgent,
+    InitResult, Project, SecretMeta, ServerInfo, UnlockMethod, VaultStatus,
 };
+use crate::files::{self, ChosenFiles, PickedFile};
 use crate::server::{self, Probe, ServerConfig};
 
 pub const CLIPBOARD_CLEAR_SECS: u64 = 30;
@@ -61,13 +63,20 @@ pub async fn server_probe(url: String) -> CommandResult<Probe> {
 #[tauri::command]
 pub async fn server_connect(
     backend: State<'_, Backend>,
+    poller: State<'_, AccessPoller>,
     config: ServerConfig,
 ) -> CommandResult<VaultStatus> {
-    backend.connect(config).await
+    let status = backend.connect(config).await?;
+    poller.stop();
+    Ok(status)
 }
 
 #[tauri::command]
-pub async fn server_reset(backend: State<'_, Backend>) -> CommandResult<()> {
+pub async fn server_reset(
+    backend: State<'_, Backend>,
+    poller: State<'_, AccessPoller>,
+) -> CommandResult<()> {
+    poller.stop();
     backend.reset().await
 }
 
@@ -77,25 +86,37 @@ pub async fn vault_status(backend: State<'_, Backend>) -> CommandResult<VaultSta
 }
 
 #[tauri::command]
-pub async fn vault_init(
+pub async fn vault_init<R: Runtime>(
+    app: AppHandle<R>,
     backend: State<'_, Backend>,
+    poller: State<'_, AccessPoller>,
     username: String,
     password: String,
 ) -> CommandResult<InitResult> {
-    backend.init(&username, Zeroizing::new(password)).await
+    let res = backend.init(&username, Zeroizing::new(password)).await?;
+    poller.start(app);
+    Ok(res)
 }
 
 #[tauri::command]
-pub async fn vault_unlock(
+pub async fn vault_unlock<R: Runtime>(
+    app: AppHandle<R>,
     backend: State<'_, Backend>,
+    poller: State<'_, AccessPoller>,
     method: UnlockMethod,
     secret: String,
 ) -> CommandResult<()> {
-    backend.unlock(method, Zeroizing::new(secret)).await
+    backend.unlock(method, Zeroizing::new(secret)).await?;
+    poller.start(app);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn vault_lock(backend: State<'_, Backend>) -> CommandResult<()> {
+pub async fn vault_lock(
+    backend: State<'_, Backend>,
+    poller: State<'_, AccessPoller>,
+) -> CommandResult<()> {
+    poller.stop();
     backend.lock().await
 }
 
@@ -145,6 +166,71 @@ pub async fn secret_put(
     backend
         .put_secret(&project_id, &name, Zeroizing::new(value))
         .await
+}
+
+/// Native file picker. The chosen path is remembered so `secret_put_file` accepts it; `None`
+/// when cancelled.
+#[tauri::command]
+pub async fn secret_pick_file<R: Runtime>(
+    app: AppHandle<R>,
+    chosen: State<'_, ChosenFiles>,
+) -> CommandResult<Option<PickedFile>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_file(move |p| {
+        let _ = tx.send(p);
+    });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(CommandError::internal)?;
+    chosen.allow([path.clone()]);
+    files::inspect(&path).map(Some)
+}
+
+/// Name and size of a file dropped on the window.
+#[tauri::command]
+pub fn file_inspect(chosen: State<'_, ChosenFiles>, path: String) -> CommandResult<PickedFile> {
+    files::inspect(&chosen.check(&path)?)
+}
+
+/// Reads the file here and uploads it: its content never passes through the webview.
+#[tauri::command]
+pub async fn secret_put_file(
+    backend: State<'_, Backend>,
+    chosen: State<'_, ChosenFiles>,
+    project_id: String,
+    name: String,
+    path: String,
+) -> CommandResult<()> {
+    let path = chosen.check(&path)?;
+    backend.put_secret_file(&project_id, &name, &path).await
+}
+
+/// Asks where to save a file secret and writes it there, readable by the user only. Returns the
+/// path written, or `None` when cancelled.
+#[tauri::command]
+pub async fn secret_export<R: Runtime>(
+    app: AppHandle<R>,
+    backend: State<'_, Backend>,
+    project_id: String,
+    name: String,
+) -> CommandResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (filename, bytes) = backend.reveal_file(&project_id, &name).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&filename)
+        .save_file(move |p| {
+            let _ = tx.send(p);
+        });
+    let Some(target) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let path = target.into_path().map_err(CommandError::internal)?;
+    files::write_private(&path, &bytes)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// Returns the value to the webview: only used for an explicit "reveal" click.
@@ -212,6 +298,23 @@ pub async fn agent_revoke(backend: State<'_, Backend>, id: String) -> CommandRes
 }
 
 #[tauri::command]
+pub async fn access_requests_pending(
+    backend: State<'_, Backend>,
+) -> CommandResult<Vec<AccessRequest>> {
+    backend.access_requests_pending().await
+}
+
+#[tauri::command]
+pub async fn access_request_approve(backend: State<'_, Backend>, id: String) -> CommandResult<()> {
+    backend.approve_access_request(&id).await
+}
+
+#[tauri::command]
+pub async fn access_request_deny(backend: State<'_, Backend>, id: String) -> CommandResult<()> {
+    backend.deny_access_request(&id).await
+}
+
+#[tauri::command]
 pub async fn audit_list(
     backend: State<'_, Backend>,
     limit: Option<i64>,
@@ -257,6 +360,8 @@ mod tests {
             .unwrap();
         app.manage(backend);
         app.manage(ClipboardGeneration::default());
+        app.manage(ChosenFiles::default());
+        app.manage(AccessPoller::new(Duration::from_millis(20)));
         let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -360,6 +465,189 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err["code"], "not_found");
+    }
+
+    fn init_with_project(w: &WebviewWindow<MockRuntime>, name: &str) -> String {
+        call(
+            w,
+            "vault_init",
+            json!({ "username": "Ada", "password": PW }),
+        )
+        .unwrap();
+        let project = call(w, "project_create", json!({ "name": name })).unwrap();
+        project["id"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn file_secrets_go_by_chosen_path_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, w) = app(dir.path());
+        let id = init_with_project(&w, "ios");
+        let key = dir.path().join("AuthKey_ABC.p8");
+        std::fs::write(&key, b"-----BEGIN PRIVATE KEY-----").unwrap();
+        let path = key.to_str().unwrap();
+        let put = |name: &str, path: &str| {
+            call(
+                &w,
+                "secret_put_file",
+                json!({ "projectId": id, "name": name, "path": path }),
+            )
+        };
+
+        // Neither picked nor dropped: refused before anything is read.
+        assert_eq!(put("APPLE_KEY", path).unwrap_err()["code"], "forbidden");
+        assert_eq!(
+            call(&w, "file_inspect", json!({ "path": path })).unwrap_err()["code"],
+            "forbidden"
+        );
+
+        let big = dir.path().join("big.p12");
+        std::fs::write(&big, vec![0u8; files::MAX_FILE_SIZE as usize + 1]).unwrap();
+        let missing = dir.path().join("missing.pem");
+        app.state::<ChosenFiles>()
+            .allow([key.clone(), big.clone(), missing.clone()]);
+
+        assert_eq!(
+            call(&w, "file_inspect", json!({ "path": path })).unwrap(),
+            json!({ "path": path, "filename": "AuthKey_ABC.p8", "size": 27 })
+        );
+        assert_eq!(put("APPLE_KEY", path).unwrap(), Value::Null);
+        let err = put("BIG", big.to_str().unwrap()).unwrap_err();
+        assert_eq!(err["code"], "file_too_large");
+        let err = put("MISSING", missing.to_str().unwrap()).unwrap_err();
+        assert_eq!(err["code"], "file_unreadable");
+
+        let list = call(&w, "secrets_list", json!({ "projectId": id })).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["kind"], "file");
+        assert_eq!(list[0]["filename"], "AuthKey_ABC.p8");
+        assert_eq!(list[0]["size"], 27);
+        // A file is never handed to the webview as text.
+        for cmd in ["secret_reveal", "secret_copy"] {
+            let err = call(&w, cmd, json!({ "projectId": id, "name": "APPLE_KEY" })).unwrap_err();
+            assert_eq!(err["code"], "is_file", "{cmd}");
+        }
+    }
+
+    #[test]
+    fn access_requests_poll_only_while_unlocked() {
+        use std::sync::{Arc, Mutex};
+        use tauri::Listener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (app, w) = app(dir.path());
+        let events: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = events.clone();
+        app.listen_any(crate::access::EVENT, move |e| {
+            sink.lock()
+                .unwrap()
+                .push(serde_json::from_str(e.payload()).unwrap());
+        });
+        let wait_for = |pred: &dyn Fn(&[Value]) -> bool| {
+            for _ in 0..200 {
+                if pred(&events.lock().unwrap()) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        let poller = || app.state::<AccessPoller>().is_running();
+
+        assert!(!poller());
+        let home = init_with_project(&w, "home");
+        call(&w, "project_create", json!({ "name": "ios" })).unwrap();
+        call(&w, "project_create", json!({ "name": "web" })).unwrap();
+        assert!(poller(), "started by init");
+        let agent = call(
+            &w,
+            "agent_create",
+            json!({ "name": "claude", "projects": [home], "ttlSecs": null }),
+        )
+        .unwrap();
+        let token = agent["token"].as_str().unwrap().to_owned();
+        let ask = |project: &str| {
+            let backend = app.state::<Backend>();
+            let body = json!({ "project": project, "reason": "deploy", "ttl_secs": 3600 });
+            tauri::async_runtime::block_on(backend.raw(
+                axum::http::Method::POST,
+                "/v1/agent/access-requests",
+                &token,
+                Some(body),
+            ))
+        };
+
+        assert!(wait_for(&|e| e.last().is_some_and(|l| l == &json!([]))));
+        let (status, req) = ask("ios");
+        assert_eq!(status, axum::http::StatusCode::ACCEPTED, "{req}");
+        assert!(wait_for(&|e| e.last().is_some_and(|l| l
+            .as_array()
+            .unwrap()
+            .len()
+            == 1)));
+        let pending = call(&w, "access_requests_pending", json!({})).unwrap();
+        assert_eq!(pending[0]["agent_name"], "claude");
+        assert_eq!(pending[0]["project_name"], "ios");
+        let id = pending[0]["id"].as_str().unwrap();
+
+        call(&w, "access_request_approve", json!({ "id": id })).unwrap();
+        let err = call(&w, "access_request_deny", json!({ "id": id })).unwrap_err();
+        assert_eq!(err["code"], "conflict");
+        assert!(wait_for(&|e| e.last().is_some_and(|l| l == &json!([]))));
+        let agents = call(&w, "agents_list", json!({})).unwrap();
+        assert_eq!(agents[0]["grants"].as_array().unwrap().len(), 2);
+
+        // Locked: the poller stops and nothing more is pushed.
+        call(&w, "vault_lock", json!({})).unwrap();
+        assert!(!poller());
+        let seen = events.lock().unwrap().len();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(events.lock().unwrap().len(), seen);
+
+        // Unlocked again: it restarts and sees a new request.
+        call(
+            &w,
+            "vault_unlock",
+            json!({ "method": "password", "secret": PW }),
+        )
+        .unwrap();
+        assert!(poller());
+        let (status, _) = ask("web");
+        assert_eq!(status, axum::http::StatusCode::ACCEPTED);
+        assert!(wait_for(&|e| {
+            e.last().is_some_and(|l| {
+                l.as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["project_name"] == "web")
+            })
+        }));
+        let pending = call(&w, "access_requests_pending", json!({})).unwrap();
+        let id = pending[0]["id"].as_str().unwrap();
+        call(&w, "access_request_deny", json!({ "id": id })).unwrap();
+
+        // Session lost elsewhere (the CLI locks the vault): the poller ends by itself.
+        let cli = app.state::<Backend>();
+        tauri::async_runtime::block_on(async {
+            let (_, res) = cli
+                .raw(
+                    axum::http::Method::POST,
+                    "/v1/vault/unlock",
+                    "",
+                    Some(json!({ "password": PW })),
+                )
+                .await;
+            let t = res["token"].as_str().unwrap().to_owned();
+            cli.raw(axum::http::Method::POST, "/v1/vault/lock", &t, None)
+                .await;
+        });
+        for _ in 0..200 {
+            if !poller() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!poller());
     }
 
     #[test]

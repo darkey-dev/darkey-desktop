@@ -20,8 +20,11 @@ darkey-api = { git = "https://github.com/darkey-dev/darkey-api", branch = "main"
 darkey-core = { git = "https://github.com/darkey-dev/darkey-core", branch = "main" }
 tauri = { version = "2", features = [] }
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 axum = "0.8.9"
 axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+base64 = "0.23.1"
 http-body-util = "0.1.5"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "system-proxy"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "logging"] }
