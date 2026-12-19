@@ -1,0 +1,93 @@
+name: Release
+
+# Builds the desktop app for macOS (Apple Silicon and Intel), Windows and Linux, and publishes
+# the installers to a GitHub Release named after the tag. Start it by pushing a tag such as
+# v0.1.0 (it must match the version in tauri.conf.json), or by hand from the Actions tab.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and publish (e.g. v0.1.0); created on main if it does not exist
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macOS (Intel)
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: Linux
+            platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: ''
+          - name: Windows
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: Darkey ${{ inputs.tag || github.ref_name }}
+          releaseBody: |
+            Application desktop Darkey : le coffre, les projets, les agents et les demandes d'accès, avec l'API embarquée.
+
+            | Système | Fichier |
+            |---|---|
+            | macOS, Apple Silicon (M1 et suivants) | `Darkey_*_aarch64.dmg` |
+            | macOS, Intel | `Darkey_*_x64.dmg` |
+            | Windows | `Darkey_*_x64-setup.exe` (ou le `.msi`) |
+            | Linux | `.AppImage`, `.deb` ou `.rpm` |
+
+            Les builds ne sont pas encore signés. Sur macOS, au premier lancement : clic droit sur l'app → Ouvrir, ou `xattr -dr com.apple.quarantine /Applications/Darkey.app`. Sur Windows, SmartScreen → Informations complémentaires → Exécuter quand même.
+
+            Documentation : https://darkey.juleslofficial.fr/docs
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
