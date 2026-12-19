@@ -1,7 +1,8 @@
 const fr = {
   app: {
     name: "Darkey",
-    tagline: "Les secrets de vos agents IA, sans qu'ils les voient.",
+    taglineA: "Les secrets de vos agents IA,",
+    taglineB: "sans qu'ils les voient.",
     loading: "Chargement…",
   },
   common: {
@@ -27,6 +28,11 @@ const fr = {
     audit: "Journal d'audit",
     settings: "Réglages",
     lock: "Verrouiller",
+  },
+  steps: {
+    server: "01 / Serveur",
+    vault: "02 / Coffre",
+    phrase: "03 / Secours",
   },
   server: {
     title: "Où vit votre coffre ?",

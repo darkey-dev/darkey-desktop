@@ -47,8 +47,10 @@ export function Layout({
         onClick={() => onNavigate(p)}
         aria-current={active ? "page" : undefined}
         className={cx(
-          "group flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[14px] transition-all duration-200",
-          active ? "bg-selected font-semibold text-fg" : "text-muted hover:bg-white/[0.05] hover:text-fg",
+          "flex w-full items-center gap-2.5 px-4 py-2 text-sm transition-colors duration-150",
+          active
+            ? "bg-raised font-medium text-fg shadow-[inset_2px_0_0_var(--color-brand)]"
+            : "text-muted hover:text-fg",
         )}
       >
         <svg
@@ -58,10 +60,7 @@ export function Layout({
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={cx(
-            "h-[18px] w-[18px] transition-colors",
-            active ? "text-brand-light drop-shadow-[0_0_6px_rgb(225_29_72_/_0.9)]" : "text-faint group-hover:text-muted",
-          )}
+          className={cx("h-4 w-4", active ? "text-brand-light" : "text-faint")}
           aria-hidden="true"
         >
           {icons[p]}
@@ -74,11 +73,11 @@ export function Layout({
   return (
     <div className="flex h-full">
       <DragRegion />
-      <aside className="flex w-[232px] shrink-0 flex-col bg-surface/45 px-3 pt-14 pb-4">
-        <div className="mb-8 px-4">
-          <Wordmark className="text-[28px] leading-none" />
+      <aside className="flex w-[224px] shrink-0 flex-col border-r border-edge">
+        <div className="mt-9 flex h-12 items-center border-y border-edge px-4">
+          <Wordmark className="text-[15px]" />
         </div>
-        <nav className="flex flex-1 flex-col gap-1">
+        <nav className="flex flex-1 flex-col py-3">
           {item("projects", t("nav.projects"))}
           {item("agents", t("nav.agents"))}
           {item("audit", t("nav.audit"))}
@@ -87,18 +86,15 @@ export function Layout({
         <button
           type="button"
           onClick={onLock}
-          className="flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-[13px] text-faint transition-colors duration-200 hover:bg-white/[0.05] hover:text-fg"
+          className="flex h-12 w-full items-center gap-2.5 border-t border-edge px-4 text-[13px] text-muted transition-colors duration-150 hover:bg-raised hover:text-fg"
         >
-          <Icon name="lock" className="h-[18px] w-[18px]" />
+          <Icon name="lock" className="h-4 w-4" />
           {t("nav.lock")}
         </button>
       </aside>
-      <main className="relative min-w-0 flex-1 overflow-hidden">
-        <div aria-hidden="true" className="glow glow-ambient animate-breathe" />
-        <div className="relative h-full overflow-y-auto">
-          <div key={page} className="mx-auto max-w-4xl animate-enter px-10 pt-14 pb-16">
-            {children}
-          </div>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <div key={page} className="animate-enter px-10 pb-16">
+          {children}
         </div>
       </main>
     </div>

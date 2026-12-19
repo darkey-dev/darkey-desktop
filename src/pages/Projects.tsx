@@ -13,6 +13,7 @@ import {
   Monogram,
   PageHeader,
   SectionLabel,
+  listClass,
   Tile,
   useToast,
 } from "../components/ui";
@@ -35,10 +36,10 @@ function CopyId({ id }: { id: string }) {
           toast(errorText(err), "error");
         }
       }}
-      className="group/id mt-2 inline-flex max-w-full items-center gap-2 rounded-full bg-bg/60 py-1 pr-2.5 pl-3 font-mono text-[11.5px] text-faint ring-1 ring-edge transition-colors hover:text-fg hover:ring-brand/40"
+      className="group/id mt-1.5 inline-flex max-w-full items-center gap-2 font-mono text-[11.5px] text-faint transition-colors hover:text-fg"
     >
       <span className="truncate">{id}</span>
-      <Icon name="copy" className="h-3.5 w-3.5 text-faint group-hover/id:text-brand-light" />
+      <Icon name="copy" className="h-3.5 w-3.5 group-hover/id:text-brand-light" />
     </button>
   );
 }
@@ -81,10 +82,10 @@ export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
       {projects && projects.length > 0 && (
         <>
           <SectionLabel>{t("projects.listLabel")}</SectionLabel>
-          <ul className="flex flex-col gap-2">
+          <ul className={listClass}>
             {projects.map((p) => (
               <li key={p.id}>
-                <Tile className="flex items-center gap-4 py-4 pr-4 pl-4">
+                <Tile className="flex items-center gap-4 px-4 py-3.5">
                   <Monogram name={p.name} />
                   <div className="min-w-0 flex-1">
                     <button
@@ -93,7 +94,7 @@ export function Projects({ onOpen }: { onOpen: (p: Project) => void }) {
                       className="block max-w-full text-left"
                       aria-label={t("projects.openNamed", { name: p.name })}
                     >
-                      <p className="truncate text-[15px] font-semibold hover:text-brand-light">{p.name}</p>
+                      <p className="truncate text-[15px] font-medium hover:text-brand-light">{p.name}</p>
                       <p className="mt-0.5 truncate text-[12.5px] text-muted">
                         {t("projects.created", { date: formatDate(p.created_at) })}
                         {p.rotated_at && <> · {t("projects.rotated", { date: formatDate(p.rotated_at) })}</>}

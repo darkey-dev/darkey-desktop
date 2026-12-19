@@ -16,6 +16,7 @@ import {
   Monogram,
   PageHeader,
   SectionLabel,
+  listClass,
   Select,
   Tile,
   useToast,
@@ -83,23 +84,23 @@ export function Agents() {
       {agents && agents.length > 0 && (
         <>
           <SectionLabel>{t("agents.listLabel")}</SectionLabel>
-          <ul className="flex flex-col gap-2">
+          <ul className={listClass}>
             {agents.map((a) => {
               const inactive = !!a.revoked_at || (!!a.expires_at && a.expires_at <= nowSecs());
               return (
                 <li key={a.id}>
-                  <Tile className={cx("flex items-center gap-4 py-4 pr-4 pl-4", inactive && "opacity-60 hover:opacity-100")}>
+                  <Tile className={cx("flex items-center gap-4 px-4 py-3.5", inactive && "opacity-60 hover:opacity-100")}>
                     <Monogram name={a.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2.5">
-                        <p className="truncate text-[15px] font-semibold">{a.name}</p>
+                        <p className="truncate text-[15px] font-medium">{a.name}</p>
                         {agentStatus(a)}
                       </div>
                       <p className="mt-0.5 text-[12.5px] text-muted">
                         {t("agents.created", { date: formatDate(a.created_at) })} ·{" "}
                         {a.expires_at ? t("agents.expires", { date: formatDate(a.expires_at) }) : t("agents.noExpiry")}
                       </p>
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         {a.projects.map((p) => (
                           <Badge key={p} tone="muted">
                             {projectName(p)}
@@ -209,11 +210,11 @@ function CreateAgent({
           )}
         </Field>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 pl-1 text-[13px] font-semibold">{t("agents.projects")}</legend>
+          <legend className="mb-2 text-[13px] font-medium">{t("agents.projects")}</legend>
           {projects.length === 0 ? (
-            <p className="pl-1 text-sm text-muted">{t("agents.noProjects")}</p>
+            <p className="text-sm text-muted">{t("agents.noProjects")}</p>
           ) : (
-            <div className="flex max-h-44 flex-col overflow-y-auto rounded-[22px] bg-raised p-1.5">
+            <div className="flex max-h-44 flex-col overflow-y-auto border border-edge bg-bg py-1">
               {projects.map((p) => (
                 <Checkbox key={p.id} checked={selected.includes(p.id)} onChange={() => toggle(p.id)}>
                   {p.name}
@@ -266,17 +267,16 @@ function TokenOnce({
       dismissible={false}
       footer={<Button onClick={onClose}>{t("agents.tokenDone")}</Button>}
     >
-      <div className="rounded-[22px] ring-1 ring-brand/30 shadow-[0_0_40px_-12px_rgb(225_29_72_/_0.6)]">
-        <CopyField text={token} label={t("agents.copyToken")} toastText={(secs) => t("secrets.copiedFor", { s: secs })} />
-      </div>
-      <p className="mt-6 mb-2 pl-1 text-[13px] text-muted">{t("agents.tokenUsage")}</p>
+      <CopyField text={token} label={t("agents.copyToken")} toastText={(secs) => t("secrets.copiedFor", { s: secs })} />
+      <p className="mt-6 mb-2 text-[13px] text-muted">{t("agents.tokenUsage")}</p>
       <CopyField
+        prompt
         text={t("agents.tokenUsageExample", {
           project: projectIds.length === 1 ? projectIds[0] : t("agents.tokenUsageProject"),
         })}
       />
       {projectIds.length > 1 && (
-        <ul className="mt-3 space-y-1 pl-1 font-mono text-[11.5px] text-faint">
+        <ul className="mt-3 space-y-1 font-mono text-[11.5px] text-faint">
           {projectIds.map((id) => (
             <li key={id} className="select-text">
               {id}

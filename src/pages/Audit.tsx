@@ -59,7 +59,7 @@ export function Audit() {
     if (!project) return t("common.none");
     return e.secret_name ? (
       <>
-        {project} / <span className="font-mono">{e.secret_name}</span>
+        {project} / <span className="font-mono text-[11.5px] whitespace-nowrap">{e.secret_name}</span>
       </>
     ) : (
       project
@@ -81,33 +81,29 @@ export function Audit() {
       <ErrorBanner message={error} />
       {entries && entries.length === 0 && <EmptyState title={t("audit.empty")} />}
       {entries && entries.length > 0 && (
-        <Card className="overflow-hidden p-2">
-          <table className="w-full text-[13px]">
-            <thead className="text-left text-[11px] font-bold tracking-[0.12em] text-faint uppercase">
+        <Card className="overflow-hidden">
+          <table className="w-full text-[12.5px]">
+            <thead className="border-b border-edge text-left font-mono text-[10.5px] tracking-[0.14em] text-faint uppercase">
               <tr>
-                <th className="px-4 pt-3 pb-3 font-bold">{t("audit.when")}</th>
-                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.actor")}</th>
-                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.action")}</th>
-                <th className="px-3 pt-3 pb-3 font-bold">{t("audit.target")}</th>
-                <th className="px-4 pt-3 pb-3 text-right font-bold">{t("audit.result")}</th>
+                <th className="py-3 pr-3 pl-5 font-normal">{t("audit.when")}</th>
+                <th className="px-3 py-3 font-normal">{t("audit.result")}</th>
+                <th className="px-3 py-3 font-normal">{t("audit.actor")}</th>
+                <th className="px-3 py-3 font-normal">{t("audit.action")}</th>
+                <th className="py-3 pr-5 pl-3 font-normal">{t("audit.target")}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-edge">
               {entries.map((e) => (
-                <tr
-                  key={e.id}
-                  className={
-                    "transition-colors hover:bg-white/[0.035] [&>td:first-child]:rounded-l-2xl [&>td:last-child]:rounded-r-2xl " +
-                    (e.allowed ? "" : "bg-brand/[0.06]")
-                  }
-                >
-                  <td className="px-4 py-3 whitespace-nowrap text-muted tabular-nums">{formatDate(e.at)}</td>
-                  <td className="px-3 py-3 font-medium">{actor(e.actor)}</td>
-                  <td className="px-3 py-3">{tMaybe(`audit.actions.${e.action}`) ?? e.action}</td>
-                  <td className="px-3 py-3 text-muted">{target(e)}</td>
-                  <td className="px-4 py-3 text-right">
+                <tr key={e.id} className={e.allowed ? "hover:bg-raised/60" : "bg-bad/[0.05] hover:bg-bad/[0.08]"}>
+                  <td className="py-2.5 pr-3 pl-5 font-mono text-[11.5px] whitespace-nowrap text-muted tabular-nums">
+                    {formatDate(e.at)}
+                  </td>
+                  <td className="px-3 py-2.5">
                     {e.allowed ? <Badge tone="ok">{t("audit.allowed")}</Badge> : <Badge tone="bad">{t("audit.denied")}</Badge>}
                   </td>
+                  <td className="px-3 py-2.5">{actor(e.actor)}</td>
+                  <td className="px-3 py-2.5">{tMaybe(`audit.actions.${e.action}`) ?? e.action}</td>
+                  <td className="py-2.5 pr-5 pl-3 text-muted">{target(e)}</td>
                 </tr>
               ))}
             </tbody>

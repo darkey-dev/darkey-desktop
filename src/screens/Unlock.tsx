@@ -5,8 +5,8 @@ import { t } from "../i18n";
 import { AuthShell, GateCard } from "./AuthShell";
 import { ChangeServerLink } from "./Setup";
 
-/** How long the light takes to fill the window before the app appears. */
-const OPEN_MS = 720;
+/** How long the gate takes to fade before the app appears. */
+const OPEN_MS = 200;
 
 export function Unlock({
   username,
@@ -45,7 +45,7 @@ export function Unlock({
 
   return (
     <AuthShell opening={opening}>
-      <GateCard title={username ? t("unlock.hello", { name: username }) : t("unlock.title")} intro={t("unlock.intro")}>
+      <GateCard step={where ?? t("server.thisComputer")} title={username ? t("unlock.hello", { name: username }) : t("unlock.title")} intro={t("unlock.intro")}>
         <div className="mb-5">
           <Segmented
             options={[
@@ -90,7 +90,7 @@ export function Unlock({
           </Button>
         </form>
       </GateCard>
-      {!opening && <ChangeServerLink onClick={onChangeServer} where={where ?? t("server.thisComputer")} />}
+      {!opening && <ChangeServerLink onClick={onChangeServer} />}
     </AuthShell>
   );
 }

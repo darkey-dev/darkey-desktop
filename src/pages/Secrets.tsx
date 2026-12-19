@@ -15,6 +15,7 @@ import {
   PageHeader,
   SecretInput,
   SectionLabel,
+  listClass,
   Tile,
   useToast,
 } from "../components/ui";
@@ -92,7 +93,7 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
           <button
             type="button"
             onClick={onBack}
-            className="-ml-3 mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+            className="mb-4 inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.14em] text-muted uppercase transition-colors hover:text-fg"
           >
             <Icon name="back" className="h-3.5 w-3.5" />
             {t("nav.projects")}
@@ -101,13 +102,13 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
       />
       <ErrorBanner message={error} />
 
-      <Card lit className="mb-10 p-6">
-        <p className="font-display text-[17px] font-bold">{t("secrets.useTitle")}</p>
+      <Card className="mb-10 p-6">
+        <p className="text-[16px] font-medium">{t("secrets.useTitle")}</p>
         <p className="mt-1 mb-4 text-[13px] leading-relaxed text-muted">{t("secrets.useIntro")}</p>
-        <CopyField text={t("agents.tokenUsageExample", { project: project.id })} />
-        <div className="mt-3 flex items-center gap-2 pl-1 text-[12px] text-faint">
-          <span>{t("secrets.projectId")}</span>
-          <code className="font-mono text-muted select-text">{project.id}</code>
+        <CopyField prompt text={t("agents.tokenUsageExample", { project: project.id })} />
+        <div className="mt-3 flex items-center gap-2 font-mono text-[11.5px] text-faint">
+          <span className="tracking-[0.1em] uppercase">{t("secrets.projectId")}</span>
+          <code className="text-muted select-text">{project.id}</code>
         </div>
       </Card>
 
@@ -117,23 +118,23 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
       {secrets && secrets.length > 0 && (
         <>
           <SectionLabel>{t("secrets.title")}</SectionLabel>
-          <ul className="flex flex-col gap-2">
+          <ul className={listClass}>
             {secrets.map((s) => {
               const shown = revealed?.name === s.name ? revealed : null;
               return (
                 <li key={s.name}>
-                  <Tile className={shown ? "border-brand/30 bg-raised/60" : undefined}>
-                    <div className="flex items-center gap-4 py-3.5 pr-3 pl-4">
+                  <Tile className={shown ? "bg-raised/60 shadow-[inset_2px_0_0_var(--color-brand)]" : undefined}>
+                    <div className="flex items-center gap-4 py-3 pr-3 pl-4">
                       <span
                         className={
-                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors " +
-                          (shown ? "bg-brand/20 text-brand-light" : "bg-raised text-faint")
+                          "flex h-9 w-9 shrink-0 items-center justify-center border transition-colors " +
+                          (shown ? "border-brand/50 bg-brand/10 text-brand-light" : "border-edge bg-bg text-faint")
                         }
                       >
                         <Icon name="key" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-mono text-[14px] font-semibold tracking-tight">{s.name}</p>
+                        <p className="truncate font-mono text-[13.5px] font-medium">{s.name}</p>
                         <p className="mt-0.5 text-[12.5px] text-muted">
                           {t("secrets.createdOn", { date: formatDate(s.created_at) })} ·{" "}
                           {t("secrets.updatedOn", { date: formatDate(s.updated_at) })}
@@ -152,14 +153,14 @@ export function Secrets({ project, onBack }: { project: Project; onBack: () => v
                     </div>
                     {shown && (
                       <div className="animate-enter px-4 pb-4">
-                        <code className="block rounded-[16px] bg-bg/80 px-4 py-3 font-mono text-[12.5px] leading-relaxed break-all text-fg ring-1 ring-brand/25 select-text">
+                        <code className="block border border-brand/40 bg-bg px-4 py-3 font-mono text-[12.5px] leading-relaxed break-all text-fg select-text">
                           {shown.value}
                         </code>
-                        <div className="mt-2.5 flex items-center gap-3 px-1">
-                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
-                            <div key={shown.name} className="h-full origin-left animate-drain rounded-full bg-brand-light/80" />
+                        <div className="mt-2.5 flex items-center gap-3">
+                          <div className="h-[2px] flex-1 overflow-hidden bg-edge">
+                            <div key={shown.name} className="h-full origin-left animate-drain bg-brand" />
                           </div>
-                          <span className="shrink-0 text-[12px] text-muted tabular-nums">
+                          <span className="shrink-0 font-mono text-[11.5px] text-muted tabular-nums">
                             {t("secrets.hidesIn", { s: shown.left })}
                           </span>
                         </div>

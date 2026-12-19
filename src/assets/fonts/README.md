@@ -1,7 +1,11 @@
 # Fonts
 
-`BricolageGrotesque-Bold.ttf` and `BricolageGrotesque-ExtraBold.ttf`: Bricolage Grotesque,
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage),
-licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).
+Bundled so that the strict CSP (`font-src 'self'`) holds: no remote font is ever loaded.
+Latin subsets of the variable fonts, taken from Fontsource 5.3.1.
 
-Used for titles and the wordmark only; body text uses the system font.
+- `SpaceGrotesk-latin-wght.woff2`: Space Grotesk, Copyright 2020 The Space Grotesk Project Authors
+  (https://github.com/floriankarsten/space-grotesk). The interface font.
+- `JetBrainsMono-latin-wght.woff2`: JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono). Ids, fingerprints, tokens, commands and small labels.
+
+Both are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).

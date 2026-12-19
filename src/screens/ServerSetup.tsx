@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText, type Probe, type VaultStatus } from "../api";
-import { Button, cx, ErrorBanner, Field, Icon, Input, type IconName } from "../components/ui";
+import { Button, ErrorBanner, Field, Icon, Input, type IconName } from "../components/ui";
 import { t } from "../i18n";
 import { AuthShell, GateCard } from "./AuthShell";
 
@@ -22,28 +22,25 @@ function Choice({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={cx(
-        "group flex w-full items-start gap-4 rounded-[24px] border border-edge bg-raised/60 p-4 text-left",
-        "transition-[border-color,background] duration-200 hover:border-brand/40 hover:bg-raised disabled:opacity-50",
-      )}
+      className="group flex w-full items-start gap-4 p-4 text-left transition-colors duration-150 hover:bg-raised disabled:opacity-50"
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-selected text-brand-light">
-        <Icon name={icon} className="h-5 w-5" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-edge bg-bg text-brand-light">
+        <Icon name={icon} className="h-[18px] w-[18px]" />
       </span>
-      <span className="min-w-0 flex-1 pt-0.5">
-        <span className="block text-[15px] font-semibold text-fg">{title}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-fg">{title}</span>
         <span className="mt-1 block text-[13px] leading-relaxed text-muted">{body}</span>
       </span>
-      <Icon name="chevron" className="mt-3 text-faint transition-colors group-hover:text-fg" />
+      <Icon name="chevron" className="mt-2.5 text-faint transition-colors group-hover:text-fg" />
     </button>
   );
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="py-3">
-      <div className="text-[11px] font-bold tracking-[0.14em] text-faint uppercase">{label}</div>
-      <div className="mt-1.5 text-[13px] leading-relaxed">{children}</div>
+    <div className="px-4 py-3">
+      <div className="font-mono text-[11px] leading-none tracking-[0.14em] text-faint uppercase">{label}</div>
+      <div className="mt-2 text-[13px] leading-relaxed">{children}</div>
     </div>
   );
 }
@@ -88,8 +85,8 @@ export function ServerSetup({ onConnected }: { onConnected: (status: VaultStatus
   if (step === "choose") {
     return (
       <AuthShell>
-        <GateCard title={t("server.title")} intro={t("server.intro")}>
-          <div className="flex flex-col gap-3">
+        <GateCard step={t("steps.server")} title={t("server.title")} intro={t("server.intro")}>
+          <div className="border border-edge divide-y divide-edge">
             <Choice
               icon="computer"
               title={t("server.localTitle")}
@@ -108,9 +105,11 @@ export function ServerSetup({ onConnected }: { onConnected: (status: VaultStatus
               }}
             />
           </div>
-          <div className="mt-4">
-            <ErrorBanner message={error} />
-          </div>
+          {error && (
+            <div className="mt-4">
+              <ErrorBanner message={error} />
+            </div>
+          )}
         </GateCard>
       </AuthShell>
     );
@@ -118,7 +117,7 @@ export function ServerSetup({ onConnected }: { onConnected: (status: VaultStatus
 
   return (
     <AuthShell>
-      <GateCard title={t("server.remoteTitle")} intro={t("server.remoteIntro")}>
+      <GateCard step={t("steps.server")} title={t("server.remoteTitle")} intro={t("server.remoteIntro")}>
         <form onSubmit={check} className="flex flex-col gap-4">
           <Field label={t("server.url")} hint={probe ? undefined : t("server.urlHint")}>
             {(id) => (
@@ -141,7 +140,7 @@ export function ServerSetup({ onConnected }: { onConnected: (status: VaultStatus
           </Field>
 
           {probe && (
-            <div className="animate-enter rounded-[22px] bg-bg/60 px-4 py-1 ring-1 ring-edge">
+            <div className="animate-enter border border-edge bg-bg">
               <div className="divide-y divide-edge">
                 <Fact label={t("server.vault")}>
                   {probe.status.initialized
@@ -155,7 +154,7 @@ export function ServerSetup({ onConnected }: { onConnected: (status: VaultStatus
                     {probe.trustedBySystem ? t("server.trusted") : t("server.selfSigned")}
                   </p>
                   {!probe.trustedBySystem && (
-                    <code className="mt-2 block font-mono text-[12px] leading-relaxed break-all text-fg/90 select-text">
+                    <code className="mt-2 block font-mono text-[12px] leading-relaxed break-all text-fg select-text">
                       {probe.fingerprint}
                     </code>
                   )}

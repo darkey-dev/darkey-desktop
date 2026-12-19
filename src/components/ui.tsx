@@ -21,17 +21,18 @@ const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boo
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "btn-primary text-white",
-  // A translucent pill: reads on the night as on the light, where a grey fill goes muddy.
-  secondary: "border border-white/12 bg-white/[0.06] text-fg hover:bg-white/[0.11] hover:border-white/18",
-  ghost: "text-muted hover:bg-white/[0.06] hover:text-fg",
-  danger: "border border-brand/35 text-brand-light hover:bg-brand/15 hover:border-brand/60",
+  primary:
+    "border-brand bg-brand text-brand-fg hover:border-brand-hover hover:bg-brand-hover " +
+    "disabled:border-edge disabled:bg-raised disabled:text-faint",
+  secondary: "border-edge bg-surface text-fg hover:border-muted disabled:opacity-45",
+  ghost: "border-transparent text-muted hover:bg-raised hover:text-fg disabled:opacity-45",
+  danger: "border-brand/45 text-brand-light hover:border-brand hover:bg-brand/10 disabled:opacity-45",
 };
 
 const sizes = {
-  sm: "h-8 px-3.5 text-[13px]",
-  md: "h-10 px-5 text-sm",
-  lg: "h-12 px-7 text-[15px]",
+  sm: "h-8 px-3 text-[13px]",
+  md: "h-10 px-[18px] text-sm",
+  lg: "h-11 px-6 text-sm",
 };
 
 export function Button({
@@ -45,10 +46,8 @@ export function Button({
       type="button"
       {...props}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap",
-        "transition-[background,border-color,box-shadow,color,transform] duration-200 active:scale-[0.97]",
-        "disabled:pointer-events-none",
-        variant !== "primary" && "disabled:opacity-45",
+        "inline-flex shrink-0 items-center justify-center gap-2 border font-semibold whitespace-nowrap",
+        "transition-[background,border-color,color] duration-150 disabled:pointer-events-none",
         sizes[size],
         variants[variant],
         className,
@@ -139,7 +138,8 @@ export function Icon({ name, className }: { name: IconName; className?: string }
   );
 }
 
-/** Round icon-only button; the label is its tooltip and accessible name. */
+
+/** Square icon-only button; the label is its tooltip and accessible name. */
 export function IconButton({
   icon,
   label,
@@ -154,11 +154,11 @@ export function IconButton({
       aria-label={label}
       {...props}
       className={cx(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-200 active:scale-95",
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center transition-colors duration-150",
         "disabled:pointer-events-none disabled:opacity-40",
-        tone === "danger" && "text-muted hover:bg-brand/15 hover:text-brand-light",
+        tone === "danger" && "text-muted hover:bg-brand/10 hover:text-brand-light",
         tone === "lit" && "bg-brand/15 text-brand-light hover:bg-brand/25",
-        tone === "default" && "text-muted hover:bg-white/[0.08] hover:text-fg",
+        tone === "default" && "text-muted hover:bg-raised hover:text-fg",
         className,
       )}
     >
@@ -181,41 +181,41 @@ export function Field({
   const id = useId();
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="pl-1 text-[13px] font-semibold text-fg">
+      <label htmlFor={id} className="text-[13px] font-medium text-fg">
         {label}
       </label>
       {children(id)}
       {error ? (
-        <p className="pl-1 text-[13px] text-brand-light">{error}</p>
+        <p className="text-[12.5px] text-brand-light">{error}</p>
       ) : hint ? (
-        <p className="pl-1 text-xs leading-relaxed text-muted">{hint}</p>
+        <p className="text-[12.5px] leading-relaxed text-muted">{hint}</p>
       ) : null}
     </div>
   );
 }
 
 const fieldBase =
-  "w-full border-2 border-transparent bg-raised text-[14px] text-fg placeholder:text-faint " +
-  "transition-[border-color,background] duration-200 hover:bg-selected/70 " +
-  "focus:border-brand/55 focus:bg-raised focus:outline-none read-only:text-muted";
+  "w-full border border-edge bg-bg text-[14px] text-fg placeholder:text-faint " +
+  "transition-[border-color] duration-150 hover:border-faint " +
+  "focus:border-brand focus:outline-none read-only:text-muted read-only:hover:border-edge";
 
-export const inputClass = cx(fieldBase, "h-11 rounded-full px-5");
+export const inputClass = cx(fieldBase, "h-10 px-3.5");
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(inputClass, className)} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cx(fieldBase, "resize-none rounded-[22px] px-5 py-3 leading-relaxed", className)} />;
+  return <textarea {...props} className={cx(fieldBase, "resize-none px-3.5 py-2.5 leading-relaxed", className)} />;
 }
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className="relative">
-      <select {...props} className={cx(inputClass, "cursor-pointer appearance-none pr-11", className)}>
+      <select {...props} className={cx(inputClass, "cursor-pointer appearance-none pr-10", className)}>
         {children}
       </select>
-      <Icon name="chevron" className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 rotate-90 text-muted" />
+      <Icon name="chevron" className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 rotate-90 text-muted" />
     </div>
   );
 }
@@ -232,13 +232,13 @@ export function SecretInput({ className, ...props }: InputHTMLAttributes<HTMLInp
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
-        className={cx(inputClass, "pr-13 font-mono tracking-wide", className)}
+        className={cx(inputClass, "pr-11 font-mono text-[13px]", className)}
       />
       <IconButton
         icon={visible ? "eyeOff" : "eye"}
         label={visible ? t("common.hide") : t("common.show")}
         onClick={() => setVisible((v) => !v)}
-        className="absolute top-1/2 right-1.5 h-8 w-8 -translate-y-1/2"
+        className="absolute top-1 right-1"
       />
     </div>
   );
@@ -246,18 +246,18 @@ export function SecretInput({ className, ...props }: InputHTMLAttributes<HTMLInp
 
 export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: () => void; children: ReactNode }) {
   return (
-    <label className="group flex cursor-pointer items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors hover:bg-white/[0.05]">
+    <label className="group flex cursor-pointer items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-raised">
       <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />
       <span
         className={cx(
-          "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-colors",
-          "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-light",
-          checked ? "border-brand bg-brand" : "border-selected bg-bg group-hover:border-faint",
+          "flex h-4 w-4 shrink-0 items-center justify-center border transition-colors",
+          "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand",
+          checked ? "border-brand bg-brand" : "border-faint bg-bg group-hover:border-muted",
         )}
       >
         {checked && (
           <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden="true">
-            <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="var(--color-brand-fg)" strokeWidth="2.4" />
           </svg>
         )}
       </span>
@@ -276,7 +276,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="tablist" className="flex rounded-full bg-raised p-1">
+    <div role="tablist" className="flex border border-edge">
       {options.map((o) => (
         <button
           key={o.value}
@@ -285,8 +285,10 @@ export function Segmented<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "flex-1 rounded-full px-4 py-2 text-[13px] transition-all duration-200",
-            o.value === value ? "bg-selected font-semibold text-fg shadow-sm shadow-black/40" : "text-muted hover:text-fg",
+            "flex-1 border-l border-edge px-4 py-2.5 text-[13px] transition-colors first:border-l-0",
+            o.value === value
+              ? "bg-raised font-medium text-fg shadow-[inset_0_-2px_0_var(--color-brand)]"
+              : "text-muted hover:text-fg",
           )}
         >
           {o.label}
@@ -296,44 +298,37 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Card({ className, children, lit }: { className?: string; children: ReactNode; lit?: boolean }) {
-  return (
-    <div className={cx("rounded-[28px] border border-edge bg-surface", lit && "card-lit border-brand/20", className)}>
-      {children}
-    </div>
-  );
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cx("border border-edge bg-surface", className)}>{children}</div>;
 }
 
-/** Round initial, like the friends' avatars in Moviess, lit in the vault's red. */
+/** Square initial cell in front of a named row. */
 export function Monogram({ name }: { name: string }) {
   const letter = [...name.trim()][0]?.toUpperCase() ?? "?";
   return (
     <span
       aria-hidden="true"
-      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-selected to-raised font-display text-[18px] font-extrabold text-brand-light ring-1 ring-white/[0.06]"
+      className="flex h-9 w-9 shrink-0 items-center justify-center border border-edge bg-bg font-mono text-[13px] font-semibold text-muted"
     >
       {letter}
     </span>
   );
 }
 
-/** A row of a list: its own rounded tile, as in Moviess, rather than lines in a table. */
+/** A bordered table of rows: wrap `Tile`s in it, one per `li`. */
+export const listClass = "border border-edge bg-surface divide-y divide-edge";
+
+/** A row of a `listClass` list. */
 export function Tile({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <div
-      className={cx(
-        "rounded-[22px] border border-transparent bg-surface transition-colors duration-200 hover:border-edge hover:bg-raised/60",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
+  return <div className={cx("transition-colors duration-150 hover:bg-raised/60", className)}>{children}</div>;
 }
 
+/** Small mono upper-case label: list titles, facts, steps. */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <h2 className={cx("mb-3 pl-1 text-[11px] font-bold tracking-[0.14em] text-faint uppercase", className)}>{children}</h2>
+    <h2 className={cx("mb-3 font-mono text-[11px] leading-none font-medium tracking-[0.14em] text-faint uppercase", className)}>
+      {children}
+    </h2>
   );
 }
 
@@ -349,27 +344,34 @@ export function PageHeader({
   before?: ReactNode;
 }) {
   return (
-    <header className="mb-8 flex items-end justify-between gap-8">
+    <header className="-mx-10 mb-8 flex items-end justify-between gap-8 border-b border-edge px-10 pt-14 pb-7">
       <div className="min-w-0">
         {before}
-        <h1 className="truncate font-display text-[34px] leading-[1.1] font-extrabold tracking-[-0.02em]">{title}</h1>
-        {subtitle && <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted">{subtitle}</p>}
+        <h1 className="truncate text-[34px] leading-[1.05] font-medium tracking-[-0.035em]">{title}</h1>
+        {subtitle && <p className="mt-2.5 max-w-xl text-[14px] leading-relaxed text-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex shrink-0 gap-2 pb-1">{actions}</div>}
+      {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
     </header>
   );
 }
 
+/** A tag, as in Mineral's event log: mono capitals framed in their own color. */
 export function Badge({ tone, children }: { tone: "ok" | "warn" | "bad" | "muted"; children: ReactNode }) {
   const tones = {
-    ok: "bg-ok/12 text-ok",
-    warn: "bg-warn/12 text-warn",
-    bad: "bg-brand/15 text-brand-light",
-    muted: "bg-white/[0.07] text-muted",
+    ok: "border-current text-ok",
+    warn: "border-current text-warn",
+    bad: "border-current text-bad",
+    // Names, not states: kept as typed.
+    muted: "border-edge text-muted text-[11px] font-normal",
   };
   return (
-    <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold", tones[tone])}>
-      {tone !== "muted" && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+    <span
+      className={cx(
+        "inline-flex items-center border px-1.5 py-[3px] font-mono leading-none whitespace-nowrap",
+        tone !== "muted" && "text-[10px] font-semibold tracking-[0.1em] uppercase",
+        tones[tone],
+      )}
+    >
       {children}
     </span>
   );
@@ -377,11 +379,9 @@ export function Badge({ tone, children }: { tone: "ok" | "warn" | "bad" | "muted
 
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
-    <Card lit className="flex flex-col items-center px-8 pt-14 pb-12 text-center">
-      <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full border border-brand/30 bg-brand/10 text-brand-light shadow-[0_0_40px_-6px_rgb(225_29_72_/_0.7)]">
-        <Icon name="key" className="h-6 w-6" />
-      </div>
-      <p className="font-display text-xl font-bold">{title}</p>
+    <Card className="flex flex-col items-center px-8 pt-12 pb-11 text-center">
+      <PixelKey className="mb-6 h-[22px]" />
+      <p className="text-[19px] font-medium tracking-[-0.02em]">{title}</p>
       {hint && <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">{hint}</p>}
       {action && <div className="mt-6">{action}</div>}
     </Card>
@@ -391,30 +391,38 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: stri
 export function ErrorBanner({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div role="alert" className="mb-4 rounded-[18px] border border-brand/30 bg-brand/10 px-4 py-3 text-[13px] text-brand-light">
+    <div role="alert" className="mb-4 border border-brand/40 bg-brand/[0.07] px-4 py-3 text-[13px] text-brand-light">
       {message}
     </div>
   );
 }
 
-/** Monospace value with a copy button: ids, fingerprints, commands. */
+/** Monospace value with a copy button: ids, fingerprints, commands (`prompt` adds the `$`). */
 export function CopyField({
   text,
   label,
   toastText,
+  prompt,
 }: {
   text: string;
   label?: string;
   /** Given the seconds before the clipboard is cleared, when it will be. */
   toastText?: (clearsInSecs: number) => string;
+  prompt?: boolean;
 }) {
   const toast = useToast();
   return (
-    <div className="flex items-center gap-1 rounded-[18px] bg-bg/70 py-1 pr-1 pl-4 ring-1 ring-edge">
-      <code className="min-w-0 flex-1 py-1.5 font-mono text-[12px] leading-relaxed break-all text-fg/90 select-text">{text}</code>
-      <IconButton
-        icon="copy"
-        label={label ?? t("common.copy")}
+    <div className="flex items-center gap-3 border border-edge bg-bg py-1.5 pr-1.5 pl-3.5 font-mono text-[12px]">
+      {prompt && (
+        <span aria-hidden="true" className="self-start py-1.5 text-faint">
+          $
+        </span>
+      )}
+      <code className="min-w-0 flex-1 py-1.5 leading-relaxed break-all text-fg select-text">{text}</code>
+      <button
+        type="button"
+        title={label ?? t("common.copy")}
+        aria-label={label ?? t("common.copy")}
         onClick={async () => {
           try {
             const secs = await api.copyText(text);
@@ -423,7 +431,10 @@ export function CopyField({
             toast(errorText(e), "error");
           }
         }}
-      />
+        className="shrink-0 self-start border border-edge bg-surface px-2 py-1.5 text-[11px] leading-none font-medium tracking-[0.08em] text-muted uppercase transition-colors hover:border-muted hover:text-fg"
+      >
+        {t("common.copy")}
+      </button>
     </div>
   );
 }
@@ -453,21 +464,23 @@ export function Modal({
   // Portaled: pages animate in with a transform, which would trap a fixed overlay inside them.
   return createPortal(
     <div
-      className="fixed inset-0 z-40 flex animate-enter items-center justify-center bg-black/65 p-6 backdrop-blur-md"
+      className="fixed inset-0 z-40 flex animate-enter items-center justify-center bg-black/70 p-6"
       onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-lg animate-pop rounded-[32px] border border-white/[0.07] bg-surface p-7 shadow-[0_30px_80px_-20px_rgb(0_0_0_/_0.9)]"
+        className="w-full max-w-lg border border-edge bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0_/_0.9)]"
       >
-        <h2 id={titleId} className="font-display text-[22px] leading-tight font-bold tracking-[-0.01em]">
-          {title}
-        </h2>
-        {intro && <p className="mt-2 text-sm leading-relaxed text-muted">{intro}</p>}
-        {children && <div className="mt-5">{children}</div>}
-        {footer && <div className="mt-7 flex justify-end gap-2">{footer}</div>}
+        <div className="p-7">
+          <h2 id={titleId} className="text-[22px] leading-tight font-medium tracking-[-0.025em]">
+            {title}
+          </h2>
+          {intro && <p className="mt-2 text-sm leading-relaxed text-muted">{intro}</p>}
+          {children && <div className="mt-6">{children}</div>}
+        </div>
+        {footer && <div className="flex justify-end gap-2 border-t border-edge px-7 py-4">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -537,11 +550,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={x.id}
             role="status"
             className={cx(
-              "flex max-w-md animate-pop items-center gap-2.5 rounded-full border py-2.5 pr-5 pl-4 text-[13px] font-medium shadow-[0_16px_40px_-12px_rgb(0_0_0_/_0.9)] backdrop-blur-xl",
-              x.tone === "ok" ? "border-white/10 bg-raised/90 text-fg" : "border-brand/40 bg-brand-deep/70 text-fg",
+              "max-w-md animate-enter border bg-surface px-4 py-2.5 text-[13px] shadow-[0_16px_40px_-12px_rgb(0_0_0_/_0.9)]",
+              x.tone === "ok"
+                ? "border-edge text-fg shadow-[inset_2px_0_0_var(--color-ok)]"
+                : "border-brand/50 text-brand-light shadow-[inset_2px_0_0_var(--color-brand)]",
             )}
           >
-            <span className={cx("h-2 w-2 shrink-0 rounded-full", x.tone === "ok" ? "bg-ok" : "bg-brand-light")} />
             {x.text}
           </div>
         ))}
@@ -552,11 +566,52 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export const useToast = () => useContext(ToastContext);
 
-/** The « darkey » wordmark: lower case, the « key » lit by the red light. */
+/*
+ * Darkey's mark: a key drawn on a pixel grid, the technique of Mineral's gem, lit from the top
+ * left. Each letter is a shade, from h (highlight) to d (shadow).
+ */
+const KEY = [
+  "..hha.............",
+  ".haaabb...........",
+  "ha...bbbbbbbbbbbbd",
+  "ab...bcccccccccccd",
+  "ab...cc.....cd..cd",
+  ".bbccc......cd..dd",
+  "..ccc.............",
+];
+
+const KEY_PALETTE: Record<string, string> = {
+  h: "#ffd9da",
+  a: "#ff8f93",
+  b: "#ec4d53",
+  c: "#bf252b",
+  d: "#7e1015",
+};
+
+/** Height-driven: set a height class, the width follows the grid. */
+export function PixelKey({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox={`0 0 ${KEY[0].length} ${KEY.length}`}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className={cx("w-auto shrink-0", className)}
+    >
+      {KEY.flatMap((row, y) =>
+        [...row].flatMap((k, x) =>
+          KEY_PALETTE[k] ? [<rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={KEY_PALETTE[k]} />] : [],
+        ),
+      )}
+    </svg>
+  );
+}
+
+/** The key and the name, as Mineral's gem and name in its top bar. */
 export function Wordmark({ className }: { className?: string }) {
   return (
-    <span aria-label="Darkey" role="img" className={cx("font-display font-extrabold tracking-[-0.035em]", className)}>
-      dar<span className="wordmark-lit">key</span>
+    <span aria-label="Darkey" role="img" className={cx("inline-flex items-center gap-2.5 font-semibold", className)}>
+      <PixelKey className="h-[0.7em]" />
+      <span aria-hidden="true">Darkey</span>
     </span>
   );
 }

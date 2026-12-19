@@ -17,19 +17,19 @@ import { t } from "../i18n";
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[13rem_1fr] items-center gap-4 py-3.5">
-      <dt className="text-[13px] text-muted">{label}</dt>
+      <dt className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd className="min-w-0 text-[13px]">{children}</dd>
     </div>
   );
 }
 
-function Section({ title, intro, lit, children }: { title: string; intro: string; lit?: boolean; children: ReactNode }) {
+function Section({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
   return (
-    <Card lit={lit} className="p-7">
-      <h2 className="font-display text-[19px] font-bold">{title}</h2>
+    <section className="p-7">
+      <h2 className="text-[19px] font-medium tracking-[-0.02em]">{title}</h2>
       <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-muted">{intro}</p>
       <div className="mt-5">{children}</div>
-    </Card>
+    </section>
   );
 }
 
@@ -53,7 +53,7 @@ export function Settings({ onChangeServer }: { onChangeServer: () => Promise<voi
       <PageHeader title={t("settings.title")} subtitle={t("settings.subtitle")} />
       <ErrorBanner message={error} />
       {info && (
-        <div className="flex flex-col gap-5">
+        <Card className="divide-y divide-edge">
           <Section
             title={remote ? t("settings.remoteTitle") : t("settings.serverTitle")}
             intro={remote ? t("settings.remoteIntro") : t("settings.serverIntro")}
@@ -94,14 +94,13 @@ export function Settings({ onChangeServer }: { onChangeServer: () => Promise<voi
             </Button>
           </Section>
           <Section
-            lit
             title={t("settings.cliTitle")}
             intro={info.fingerprint ? t("settings.cliIntro") : t("settings.cliIntroTrusted")}
           >
-            <CopyField text={login} />
+            <CopyField prompt text={login} />
           </Section>
           <ChangePassword />
-        </div>
+        </Card>
       )}
       {confirmChange && (
         <ConfirmDialog

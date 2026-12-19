@@ -42,7 +42,7 @@ export function Setup({
 
   return (
     <AuthShell>
-      <GateCard title={t("setup.title")} intro={t("setup.intro")}>
+      <GateCard step={t("steps.vault")} title={t("setup.title")} intro={t("setup.intro")}>
         <form onSubmit={submit} className="flex flex-col gap-5">
           <Field label={t("setup.username")} hint={t("setup.usernameHint")}>
             {(id) => (
@@ -82,12 +82,11 @@ export function Setup({
   );
 }
 
-/** Under the gate card: back to the choice of server, for a wrong pick or a move. */
-export function ChangeServerLink({ onClick, where }: { onClick: () => void; where?: string | null }) {
+/** Last row of the gate: back to the choice of server, for a wrong pick or a move. */
+export function ChangeServerLink({ onClick }: { onClick: () => void }) {
   return (
-    <p className="mt-5 text-center text-[13px] text-faint">
-      {where && <span className="mr-1.5">{where} ·</span>}
-      <button type="button" onClick={onClick} className="font-medium text-muted underline-offset-4 hover:text-fg hover:underline">
+    <p className="border-t border-edge px-7 py-3.5 text-[13px]">
+      <button type="button" onClick={onClick} className="text-muted underline-offset-4 hover:text-fg hover:underline">
         {t("server.change")}
       </button>
     </p>
@@ -99,22 +98,19 @@ export function RecoveryPhrase({ phrase, onDone }: { phrase: string; onDone: () 
   const words = phrase.split(/\s+/).filter(Boolean);
   return (
     <AuthShell>
-      <GateCard title={t("setup.phraseTitle")} intro={t("setup.phraseIntro")}>
-        <ol className="grid grid-cols-3 gap-2 select-text">
+      <GateCard step={t("steps.phrase")} title={t("setup.phraseTitle")} intro={t("setup.phraseIntro")}>
+        <ol className="grid grid-cols-3 border-t border-l border-edge select-text">
           {words.map((w, i) => (
-            <li
-              key={i}
-              className="flex animate-enter items-baseline gap-2 rounded-full bg-raised px-3.5 py-2 font-mono text-[13px]"
-            >
-              <span className="w-4 text-right text-[11px] text-faint tabular-nums">{i + 1}</span>
+            <li key={i} className="flex items-baseline gap-2.5 border-r border-b border-edge bg-bg px-3 py-2 font-mono text-[13px]">
+              <span className="text-[11px] text-faint tabular-nums">{String(i + 1).padStart(2, "0")}</span>
               <span className="truncate">{w}</span>
             </li>
           ))}
         </ol>
-        <p className="mt-5 rounded-[18px] border border-brand/30 bg-brand/10 px-4 py-3 text-[13px] leading-relaxed text-brand-light">
+        <p className="mt-5 border border-brand/40 bg-brand/[0.07] px-4 py-3 text-[13px] leading-relaxed text-brand-light">
           {t("setup.phraseWarning")}
         </p>
-        <div className="mt-4 -ml-3">
+        <div className="mt-3 -mx-3">
           <Checkbox checked={noted} onChange={() => setNoted((n) => !n)}>
             {t("setup.phraseConfirm")}
           </Checkbox>
