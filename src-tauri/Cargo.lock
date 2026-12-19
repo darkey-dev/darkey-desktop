@@ -833,7 +833,7 @@ dependencies = [
 [[package]]
 name = "darkey-api"
 version = "0.1.0"
-source = "git+https://github.com/darkey-dev/darkey-api?branch=feat%2Fvault-username#e6456c074e1173205f4676fb20c196d1294502a9"
+source = "git+https://github.com/darkey-dev/darkey-api?branch=main#e6456c074e1173205f4676fb20c196d1294502a9"
 dependencies = [
  "axum",
  "axum-server",
@@ -4555,7 +4555,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -16,7 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-darkey-api = { git = "https://github.com/darkey-dev/darkey-api", branch = "feat/vault-username" }
+darkey-api = { git = "https://github.com/darkey-dev/darkey-api", branch = "main" }
 darkey-core = { git = "https://github.com/darkey-dev/darkey-core", branch = "main" }
 tauri = { version = "2", features = [] }
 tauri-plugin-clipboard-manager = "2"
