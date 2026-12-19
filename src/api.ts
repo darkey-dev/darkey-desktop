@@ -119,6 +119,12 @@ export interface ServerInfo {
   url: string | null;
 }
 
+/** The `darkey login` command that points the CLI at this server, certificate pinned when there is one. */
+export function loginCommand(info: ServerInfo): string {
+  const server = info.mode === "remote" && info.url ? info.url : `https://${info.address}`;
+  return `darkey login --server ${server}${info.fingerprint ? ` --fingerprint ${info.fingerprint}` : ""}`;
+}
+
 export type UnlockMethod = "password" | "recovery_phrase";
 
 export class ApiError extends Error {

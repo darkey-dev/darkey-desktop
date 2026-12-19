@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, errorText, type AgentInfo, type CreatedAgent, type Grant, type Project } from "../api";
+import { api, errorText, loginCommand, type AgentInfo, type CreatedAgent, type Grant, type Project } from "../api";
 import {
   Badge,
   Button,
@@ -289,6 +289,15 @@ function TokenOnce({
   projectIds: string[];
   onClose: () => void;
 }) {
+  const [login, setLogin] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.serverInfo().then(
+      (info) => setLogin(loginCommand(info)),
+      () => setLogin(t("agents.tokenLoginFallback")),
+    );
+  }, []);
+
   return (
     <Modal
       title={t("agents.tokenTitle", { name })}
@@ -298,12 +307,23 @@ function TokenOnce({
       footer={<Button onClick={onClose}>{t("agents.tokenDone")}</Button>}
     >
       <CopyField text={token} label={t("agents.copyToken")} toastText={(secs) => t("secrets.copiedFor", { s: secs })} />
-      <p className="mt-6 mb-2 text-[13px] text-muted">{t("agents.tokenUsage")}</p>
+
+      <p className="mt-6 mb-2 text-[13px] text-muted">{t("agents.tokenStepLogin")}</p>
+      {login && <CopyField prompt text={login} />}
+      <p className="mt-2 text-[12px] text-faint">{t("agents.tokenStepLoginHint")}</p>
+
+      <p className="mt-6 mb-2 text-[13px] text-muted">
+        {projectIds.length === 0 ? t("agents.tokenStepNoProject") : t("agents.tokenStepRun")}
+      </p>
       <CopyField
         prompt
-        text={t("agents.tokenUsageExample", {
-          project: projectIds.length === 1 ? projectIds[0] : t("agents.tokenUsageProject"),
-        })}
+        text={
+          projectIds.length === 0
+            ? "darkey me"
+            : t("agents.tokenUsageExample", {
+                project: projectIds.length === 1 ? projectIds[0] : t("agents.tokenUsageProject"),
+              })
+        }
       />
       {projectIds.length > 1 && (
         <ul className="mt-3 space-y-1 font-mono text-[11.5px] text-faint">

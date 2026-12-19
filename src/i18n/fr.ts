@@ -259,7 +259,13 @@ const fr = {
     tokenTitle: "Token de l'agent « {{name}} »",
     tokenIntro:
       "Copiez ce token maintenant : il ne sera plus jamais affiché. Seule son empreinte est conservée.",
-    tokenUsage: "Donnez-le à la CLI Darkey, pas directement à l'agent :",
+    tokenStepLogin: "1. Dans un terminal, connectez la CLI Darkey à ce serveur :",
+    tokenStepLoginHint:
+      "Collez le token quand la CLI le demande (saisie masquée). Ne le donnez jamais directement à l'agent.",
+    tokenLoginFallback: "darkey login --server <adresse-du-serveur> --fingerprint <empreinte>",
+    tokenStepRun: "2. L'agent utilise ensuite les secrets sans les voir :",
+    tokenStepNoProject:
+      "2. Cet agent n'a aucun projet : il demandera l'accès aux clés dont il a besoin, vous répondrez dans une popup. Pour vérifier la connexion :",
     tokenUsageExample: "darkey run --project {{project}} -- <commande>",
     tokenUsageProject: "<id-du-projet>",
     tokenDone: "J'ai copié le token",

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, errorText, MIN_PASSWORD_LEN, type ServerInfo } from "../api";
+import { api, errorText, loginCommand, MIN_PASSWORD_LEN, type ServerInfo } from "../api";
 import {
   Badge,
   Button,
@@ -44,9 +44,7 @@ export function Settings({ onChangeServer }: { onChangeServer: () => Promise<voi
 
   const remote = info?.mode === "remote" && info.url;
   const server = remote ? info.url! : info ? `https://${info.address}` : "";
-  const login = info
-    ? `darkey login --server ${server}${info.fingerprint ? ` --fingerprint ${info.fingerprint}` : ""}`
-    : "";
+  const login = info ? loginCommand(info) : "";
 
   return (
     <>
