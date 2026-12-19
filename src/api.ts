@@ -47,11 +47,20 @@ export interface Grant {
   expires_at: number | null;
 }
 
+/** One secret opened by an approved access request; the rest of its project stays closed. */
+export interface SecretGrant {
+  project_id: string;
+  secret_name: string;
+  expires_at: number;
+}
+
 export interface AgentInfo {
   id: string;
   name: string;
   projects: string[];
   grants: Grant[];
+  /** Absent from servers that predate per-secret grants. */
+  secret_grants?: SecretGrant[];
   created_at: number;
   expires_at: number | null;
   revoked_at: number | null;
@@ -79,6 +88,9 @@ export interface AccessRequest {
   agent_name: string;
   project_id: string;
   project_name: string;
+  /** The one secret asked for: approving opens it alone. null for requests made before
+   * per-secret grants, or from older servers. */
+  secret_name: string | null;
   /** Written by the agent: render as plain text only. */
   reason: string;
   ttl_secs: number;

@@ -153,6 +153,14 @@ pub struct Grant {
     pub expires_at: Option<i64>,
 }
 
+/// One secret opened by an approved access request; the rest of its project stays closed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SecretGrant {
+    pub project_id: String,
+    pub secret_name: String,
+    pub expires_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentInfo {
     pub id: String,
@@ -160,6 +168,9 @@ pub struct AgentInfo {
     pub projects: Vec<String>,
     #[serde(default)]
     pub grants: Vec<Grant>,
+    /// Absent from servers that predate per-secret grants.
+    #[serde(default)]
+    pub secret_grants: Vec<SecretGrant>,
     pub created_at: i64,
     pub expires_at: Option<i64>,
     pub revoked_at: Option<i64>,
@@ -201,9 +212,13 @@ pub struct AccessRequest {
     pub agent_name: String,
     pub project_id: String,
     pub project_name: String,
+    /// The one secret asked for: an approval opens it alone. `None` for requests made before
+    /// per-secret grants, or from older servers.
+    #[serde(default)]
+    pub secret_name: Option<String>,
     /// Written by the agent: the UI shows it as plain text only.
     pub reason: String,
-    /// How long access lasts if approved.
+    /// How long access to the secret lasts if approved.
     pub ttl_secs: i64,
     pub status: String,
     pub created_at: i64,
@@ -1169,11 +1184,14 @@ mod tests {
         let home = b.create_project("home").await.unwrap();
         let ios = b.create_project("ios").await.unwrap();
         let web = b.create_project("web").await.unwrap();
+        for (p, name) in [(&ios, "APPLE_KEY"), (&ios, "APPLE_CERT"), (&web, "DEPLOY")] {
+            b.put_secret(&p.id, name, z("v-1234567890")).await.unwrap();
+        }
         let agent = b
             .create_agent("claude", std::slice::from_ref(&home.id), None)
             .await
             .unwrap();
-        let ask = |project: String| {
+        let ask = |project: String, secret: &'static str| {
             let b = &b;
             let token = agent.token.clone();
             async move {
@@ -1181,14 +1199,14 @@ mod tests {
                     Method::POST,
                     "/v1/agent/access-requests",
                     &token,
-                    Some(json!({ "project": project, "reason": "Publier\nla build", "ttl_secs": 3600 })),
+                    Some(json!({ "project": project, "secret": secret, "reason": "Publier\nla build", "ttl_secs": 3600 })),
                 )
                 .await
             }
         };
-        let (status, first) = ask("ios".into()).await;
+        let (status, first) = ask("ios".into(), "APPLE_KEY").await;
         assert_eq!(status, StatusCode::ACCEPTED, "{first}");
-        let (_, second) = ask(web.id.clone()).await;
+        let (_, second) = ask(web.id.clone(), "DEPLOY").await;
 
         let mut pending = b.access_requests_pending().await.unwrap();
         assert_eq!(pending.len(), 2);
@@ -1199,6 +1217,7 @@ mod tests {
         assert_eq!(pending[1].id, second["id"].as_str().unwrap());
         assert_eq!(pending[0].agent_name, "claude");
         assert_eq!(pending[0].project_name, "ios");
+        assert_eq!(pending[0].secret_name.as_deref(), Some("APPLE_KEY"));
         assert_eq!(pending[0].reason, "Publier\nla build");
         assert_eq!(pending[0].ttl_secs, 3600);
         assert_eq!(pending[0].status, "pending");
@@ -1218,14 +1237,35 @@ mod tests {
             "not_found"
         );
 
+        // The approval opened APPLE_KEY alone, not the ios project.
         let agents = b.agents().await.unwrap();
-        let grants = &agents[0].grants;
-        assert_eq!(grants.len(), 2);
-        let temp = grants.iter().find(|g| g.project_id == ios.id).unwrap();
-        assert!(temp.expires_at.is_some());
-        let perm = grants.iter().find(|g| g.project_id == home.id).unwrap();
-        assert_eq!(perm.expires_at, None);
-        assert!(!agents[0].projects.contains(&web.id));
+        assert_eq!(
+            agents[0].grants,
+            vec![Grant {
+                project_id: home.id.clone(),
+                expires_at: None
+            }]
+        );
+        assert_eq!(agents[0].projects, vec![home.id.clone()]);
+        let [g] = agents[0].secret_grants.as_slice() else {
+            panic!("{:?}", agents[0].secret_grants);
+        };
+        assert_eq!(
+            (g.project_id.as_str(), g.secret_name.as_str()),
+            (ios.id.as_str(), "APPLE_KEY")
+        );
+        assert!(g.expires_at > darkey_api::util::now());
+        let (status, resolved) = b
+            .raw(
+                Method::POST,
+                "/v1/agent/resolve",
+                &agent.token,
+                Some(json!({ "project": ios.id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(resolved["secrets"]["APPLE_KEY"].is_string());
+        assert!(resolved["secrets"].get("APPLE_CERT").is_none());
 
         let uri = format!(
             "/v1/agent/access-requests/{}",

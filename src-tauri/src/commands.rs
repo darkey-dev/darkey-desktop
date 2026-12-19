@@ -556,8 +556,15 @@ mod tests {
 
         assert!(!poller());
         let home = init_with_project(&w, "home");
-        call(&w, "project_create", json!({ "name": "ios" })).unwrap();
-        call(&w, "project_create", json!({ "name": "web" })).unwrap();
+        for name in ["ios", "web"] {
+            let p = call(&w, "project_create", json!({ "name": name })).unwrap();
+            call(
+                &w,
+                "secret_put",
+                json!({ "projectId": p["id"], "name": "KEY", "value": "v-1234567890" }),
+            )
+            .unwrap();
+        }
         assert!(poller(), "started by init");
         let agent = call(
             &w,
@@ -568,7 +575,7 @@ mod tests {
         let token = agent["token"].as_str().unwrap().to_owned();
         let ask = |project: &str| {
             let backend = app.state::<Backend>();
-            let body = json!({ "project": project, "reason": "deploy", "ttl_secs": 3600 });
+            let body = json!({ "project": project, "secret": "KEY", "reason": "deploy", "ttl_secs": 3600 });
             tauri::async_runtime::block_on(backend.raw(
                 axum::http::Method::POST,
                 "/v1/agent/access-requests",
@@ -588,6 +595,7 @@ mod tests {
         let pending = call(&w, "access_requests_pending", json!({})).unwrap();
         assert_eq!(pending[0]["agent_name"], "claude");
         assert_eq!(pending[0]["project_name"], "ios");
+        assert_eq!(pending[0]["secret_name"], "KEY");
         let id = pending[0]["id"].as_str().unwrap();
 
         call(&w, "access_request_approve", json!({ "id": id })).unwrap();
@@ -595,7 +603,12 @@ mod tests {
         assert_eq!(err["code"], "conflict");
         assert!(wait_for(&|e| e.last().is_some_and(|l| l == &json!([]))));
         let agents = call(&w, "agents_list", json!({})).unwrap();
-        assert_eq!(agents[0]["grants"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            agents[0]["grants"].as_array().unwrap().len(),
+            1,
+            "no new project"
+        );
+        assert_eq!(agents[0]["secret_grants"][0]["secret_name"], "KEY");
 
         // Locked: the poller stops and nothing more is pushed.
         call(&w, "vault_lock", json!({})).unwrap();

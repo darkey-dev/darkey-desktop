@@ -185,16 +185,22 @@ const fr = {
   },
   access: {
     label: "Demande d'accès",
-    title: "« {{agent}} » demande l'accès à {{project}}",
+    title: "« {{agent}} » demande l'accès à la clé {{secret}}",
+    titleProject: "« {{agent}} » demande l'accès à {{project}}",
+    project: "Projet",
+    keyOnly: "Cette clé seulement",
     reason: "Raison donnée par l'agent",
     duration: "Accès pendant {{d}}",
     expiresIn: "Expire dans {{t}}",
     queue: "{{i}} sur {{n}}",
     warning:
+      "N'autorisez que si vous attendiez cette demande. L'agent pourra utiliser cette clé, et elle seule, sans voir sa valeur, pendant la durée indiquée. Les autres clés du projet restent fermées.",
+    warningProject:
       "N'autorisez que si vous attendiez cette demande. L'agent pourra utiliser les secrets du projet, sans voir leurs valeurs.",
     deny: "Refuser",
     approve: "Autoriser",
     approved: "Accès accordé à « {{agent}} » pour {{d}}.",
+    approvedKey: "Clé {{secret}} ouverte à « {{agent}} » pour {{d}}.",
     denied: "Demande de « {{agent}} » refusée.",
     expired: "Demande expirée",
     expiredBody: "Elle n'attend plus de réponse. L'agent devra en refaire une.",
@@ -247,6 +253,8 @@ const fr = {
     unknownProject: "projet supprimé",
     grantUntil: "{{project}} · jusqu'au {{date}}",
     grantTemporary: "Accès temporaire",
+    secretGrantUntil: "{{project}}/{{secret}} · jusqu'au {{date}}",
+    secretGrantTemporary: "Accès temporaire à cette clé seulement",
   },
   audit: {
     title: "Journal d'audit",

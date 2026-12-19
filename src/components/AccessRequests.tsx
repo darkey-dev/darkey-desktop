@@ -7,8 +7,23 @@ import { Button, useToast } from "./ui";
 
 const EXPIRED_LINGER_MS = 4000;
 
+/** "« agent » demande l'accès à la clé SECRET", with the secret name set apart in mono. */
+function Title({ r }: { r: AccessRequest }) {
+  if (!r.secret_name) return <>{t("access.titleProject", { agent: r.agent_name, project: r.project_name })}</>;
+  const mark = "\u0000";
+  const [before, after = ""] = t("access.title", { agent: r.agent_name, secret: mark }).split(mark);
+  return (
+    <>
+      {before}
+      <span className="font-mono text-[0.86em] tracking-normal break-all text-brand-light">{r.secret_name}</span>
+      {after}
+    </>
+  );
+}
+
 /**
- * The owner's answer to agents asking for a project: a blocking popup, one request at a time.
+ * The owner's answer to agents asking for one secret: a blocking popup, one request at a time.
+ * Approving opens that secret alone, for the duration asked, never the rest of the project.
  * Rust polls while the vault is unlocked and brings the window to the front on a new request.
  */
 export function AccessRequests() {
@@ -76,7 +91,12 @@ export function AccessRequests() {
     try {
       if (approve) {
         await api.approveAccess(r.id);
-        toast(t("access.approved", { agent: r.agent_name, d: formatDuration(r.ttl_secs) }));
+        const d = formatDuration(r.ttl_secs);
+        toast(
+          r.secret_name
+            ? t("access.approvedKey", { agent: r.agent_name, secret: r.secret_name, d })
+            : t("access.approved", { agent: r.agent_name, d }),
+        );
       } else {
         await api.denyAccess(r.id);
         toast(t("access.denied", { agent: r.agent_name }));
@@ -115,10 +135,17 @@ export function AccessRequests() {
 
         <div className="min-h-0 overflow-y-auto px-7 pt-6 pb-7">
           <h2 id="access-title" className="text-[26px] leading-[1.15] font-medium tracking-[-0.03em] break-words">
-            {t("access.title", { agent: current.agent_name, project: current.project_name })}
+            <Title r={current} />
           </h2>
 
           <div className="mt-5 grid grid-cols-2 border border-edge font-mono text-[12.5px]">
+            <div className="col-span-2 flex items-center justify-between gap-4 border-b border-edge px-4 py-3">
+              <span className="min-w-0 truncate">
+                <span className="mr-2.5 text-[11px] tracking-[0.14em] text-faint uppercase">{t("access.project")}</span>
+                {current.project_name}
+              </span>
+              {current.secret_name && <span className="shrink-0 text-muted">{t("access.keyOnly")}</span>}
+            </div>
             <div className="px-4 py-3">{t("access.duration", { d: formatDuration(current.ttl_secs) })}</div>
             <div className={"border-l border-edge px-4 py-3 tabular-nums " + (expired ? "text-brand-light" : "text-muted")}>
               {expired ? t("access.expired") : t("access.expiresIn", { t: formatCountdown(current.expires_at - now) })}
@@ -135,7 +162,11 @@ export function AccessRequests() {
           </blockquote>
 
           <p className="mt-4 text-[12.5px] leading-relaxed text-muted">
-            {expired ? t("access.expiredBody") : t("access.warning")}
+            {expired
+              ? t("access.expiredBody")
+              : current.secret_name
+                ? t("access.warning")
+                : t("access.warningProject")}
           </p>
         </div>
 

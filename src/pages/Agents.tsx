@@ -122,6 +122,20 @@ export function Agents() {
                             </span>
                           ),
                         )}
+                        {(a.secret_grants ?? []).map((g) => (
+                          <span
+                            key={`${g.project_id}/${g.secret_name}`}
+                            title={t("agents.secretGrantTemporary")}
+                            className="inline-flex items-center gap-1.5 border border-warn/45 px-1.5 py-[3px] font-mono text-[11px] leading-none whitespace-nowrap text-warn"
+                          >
+                            <Icon name="clock" className="h-3 w-3" />
+                            {t("agents.secretGrantUntil", {
+                              project: projectName(g.project_id),
+                              secret: g.secret_name,
+                              date: formatDate(g.expires_at),
+                            })}
+                          </span>
+                        ))}
                       </div>
                     </div>
                     {!a.revoked_at && (
