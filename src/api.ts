@@ -80,6 +80,15 @@ export interface AuditEntry {
   project_id: string | null;
   secret_name: string | null;
   allowed: boolean;
+  /** Extra context, e.g. "ttl_secs=86400" on access.approve. Absent from older servers. */
+  detail?: string | null;
+}
+
+/** What an approval granted. Both null from older servers, which ignore the chosen duration. */
+export interface ApprovedAccess {
+  granted_ttl_secs: number | null;
+  /** null when the agent had permanent access to the project anyway. */
+  granted_until: number | null;
 }
 
 export interface AccessRequest {
@@ -88,11 +97,11 @@ export interface AccessRequest {
   agent_name: string;
   project_id: string;
   project_name: string;
-  /** The one secret asked for: approving opens it alone. null for requests made before
-   * per-secret grants, or from older servers. */
+  /** The one secret asked for: approving opens it alone. null: the whole project. */
   secret_name: string | null;
   /** Written by the agent: render as plain text only. */
   reason: string;
+  /** The duration the agent suggests; the owner picks the actual one when approving. */
   ttl_secs: number;
   status: string;
   created_at: number;
@@ -193,7 +202,8 @@ export const api = {
   revokeAgent: (id: string) => call<void>("agent_revoke", { id }),
 
   accessRequests: () => call<AccessRequest[]>("access_requests_pending"),
-  approveAccess: (id: string) => call<void>("access_request_approve", { id }),
+  /** `ttlSecs`: the duration the owner chose, 1 h to 90 days. */
+  approveAccess: (id: string, ttlSecs: number) => call<ApprovedAccess>("access_request_approve", { id, ttlSecs }),
   denyAccess: (id: string) => call<void>("access_request_deny", { id }),
 
   audit: (limit: number, beforeId?: number) => call<AuditEntry[]>("audit_list", { limit, beforeId }),

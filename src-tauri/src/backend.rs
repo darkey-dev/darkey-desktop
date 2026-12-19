@@ -192,6 +192,19 @@ pub struct AuditEntry {
     pub project_id: Option<String>,
     pub secret_name: Option<String>,
     pub allowed: bool,
+    /// Extra context, e.g. `ttl_secs=86400` on `access.approve`. Absent from older servers.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+/// What an approval granted. Both `None` from older servers, which ignore the chosen duration.
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ApprovedAccess {
+    #[serde(default)]
+    pub granted_ttl_secs: Option<i64>,
+    /// When the access now ends; `None` if the agent had permanent access to the project anyway.
+    #[serde(default)]
+    pub granted_until: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -212,13 +225,12 @@ pub struct AccessRequest {
     pub agent_name: String,
     pub project_id: String,
     pub project_name: String,
-    /// The one secret asked for: an approval opens it alone. `None` for requests made before
-    /// per-secret grants, or from older servers.
+    /// The one secret asked for: an approval opens it alone. `None`: the whole project.
     #[serde(default)]
     pub secret_name: Option<String>,
     /// Written by the agent: the UI shows it as plain text only.
     pub reason: String,
-    /// How long access to the secret lasts if approved.
+    /// The duration the agent suggests; the owner picks the actual one when approving.
     pub ttl_secs: i64,
     pub status: String,
     pub created_at: i64,
@@ -796,9 +808,21 @@ impl Backend {
         .await
     }
 
-    pub async fn approve_access_request(&self, id: &str) -> CommandResult<()> {
+    /// `ttl_secs`: the duration the owner chose (1 h to 90 days); `None` grants the agent's
+    /// suggestion.
+    pub async fn approve_access_request(
+        &self,
+        id: &str,
+        ttl_secs: Option<i64>,
+    ) -> CommandResult<ApprovedAccess> {
         let uri = format!("/v1/access-requests/{}/approve", seg(id));
-        self.send(Method::POST, &uri, true, None).await.map(|_| ())
+        let body = ttl_secs.map(|t| json!({ "ttl_secs": t }));
+        let bytes = self.send(Method::POST, &uri, true, body).await?;
+        // Older servers answer with an empty body.
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Ok(ApprovedAccess::default());
+        }
+        serde_json::from_slice(&bytes).map_err(CommandError::internal)
     }
 
     pub async fn deny_access_request(&self, id: &str) -> CommandResult<()> {
@@ -1222,11 +1246,19 @@ mod tests {
         assert_eq!(pending[0].ttl_secs, 3600);
         assert_eq!(pending[0].status, "pending");
 
-        b.approve_access_request(&pending[0].id).await.unwrap();
+        let approved = b
+            .approve_access_request(&pending[0].id, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            approved.granted_ttl_secs,
+            Some(3600),
+            "the agent's suggestion"
+        );
         b.deny_access_request(&pending[1].id).await.unwrap();
         assert!(b.access_requests_pending().await.unwrap().is_empty());
         assert_eq!(
-            b.approve_access_request(&pending[1].id)
+            b.approve_access_request(&pending[1].id, None)
                 .await
                 .unwrap_err()
                 .code,
@@ -1284,6 +1316,56 @@ mod tests {
         for a in ["access.request", "access.approve", "access.deny"] {
             assert!(actions.iter().any(|x| x == a), "{a}");
         }
+
+        // A whole-project request: the owner's duration, every secret of the project.
+        let (status, c) = b
+            .raw(
+                Method::POST,
+                "/v1/agent/access-requests",
+                &agent.token,
+                Some(json!({ "project": "web", "reason": "Déployer", "ttl_secs": 600 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{c}");
+        let pending = b.access_requests_pending().await.unwrap();
+        assert_eq!(pending[0].secret_name, None);
+        assert_eq!(pending[0].ttl_secs, 600);
+        assert_eq!(
+            b.approve_access_request(&pending[0].id, Some(60))
+                .await
+                .unwrap_err()
+                .code,
+            "bad_request",
+            "under 1 h"
+        );
+        let approved = b
+            .approve_access_request(&pending[0].id, Some(8 * 3600))
+            .await
+            .unwrap();
+        assert_eq!(approved.granted_ttl_secs, Some(8 * 3600));
+        let until = approved.granted_until.unwrap();
+        assert!(until > darkey_api::util::now() + 8 * 3600 - 10);
+        let agents = b.agents().await.unwrap();
+        assert!(agents[0].grants.contains(&Grant {
+            project_id: web.id.clone(),
+            expires_at: Some(until),
+        }));
+        let (_, resolved) = b
+            .raw(
+                Method::POST,
+                "/v1/agent/resolve",
+                &agent.token,
+                Some(json!({ "project": web.id })),
+            )
+            .await;
+        assert!(resolved["secrets"]["DEPLOY"].is_string());
+        let entries = b.audit(Some(50), None).await.unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.action == "access.approve"
+                    && e.detail.as_deref() == Some("ttl_secs=28800"))
+        );
     }
 
     #[tokio::test]

@@ -103,17 +103,17 @@ fn alert<R: Runtime>(app: &AppHandle<R>, first: &AccessRequest, count: usize) {
         return;
     }
     let what = match &first.secret_name {
-        Some(secret) => format!("la clé {secret} ({})", first.project_name),
-        None => first.project_name.clone(),
+        Some(secret) => format!("à la clé {secret} ({})", first.project_name),
+        None => format!("au projet entier {}", first.project_name),
     };
     let body = if count > 1 {
         format!(
-            "« {} » demande l'accès à {what} (+{} autres)",
+            "« {} » demande l'accès {what} (+{} autres)",
             first.agent_name,
             count - 1
         )
     } else {
-        format!("« {} » demande l'accès à {what}", first.agent_name)
+        format!("« {} » demande l'accès {what}", first.agent_name)
     };
     let _ = app
         .notification()

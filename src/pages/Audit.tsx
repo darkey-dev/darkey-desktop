@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type AgentInfo, type AuditEntry, type Project } from "../api";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Icon, PageHeader } from "../components/ui";
-import { formatDate } from "../format";
+import { formatDate, formatDuration } from "../format";
 import { t, tMaybe } from "../i18n";
 
 const PAGE = 100;
@@ -54,6 +54,12 @@ export function Audit() {
     return t("audit.agent", { name: agents.find((x) => x.id === id)?.name ?? id.slice(0, 8) });
   }
 
+  /** The duration an approval granted, from its `ttl_secs=N` detail. */
+  function grantedFor(e: AuditEntry): string | null {
+    const m = e.action === "access.approve" ? /^ttl_secs=(\d+)$/.exec(e.detail ?? "") : null;
+    return m ? formatDuration(Number(m[1])) : null;
+  }
+
   function target(e: AuditEntry) {
     const project = e.project_id ? (projects.find((p) => p.id === e.project_id)?.name ?? e.project_id.slice(0, 8)) : null;
     if (!project) return t("common.none");
@@ -102,7 +108,10 @@ export function Audit() {
                     {e.allowed ? <Badge tone="ok">{t("audit.allowed")}</Badge> : <Badge tone="bad">{t("audit.denied")}</Badge>}
                   </td>
                   <td className="px-3 py-2.5">{actor(e.actor)}</td>
-                  <td className="px-3 py-2.5">{tMaybe(`audit.actions.${e.action}`) ?? e.action}</td>
+                  <td className="px-3 py-2.5">
+                    {tMaybe(`audit.actions.${e.action}`) ?? e.action}
+                    {grantedFor(e) && <span className="text-muted"> · {grantedFor(e)}</span>}
+                  </td>
                   <td className="py-2.5 pr-5 pl-3 text-muted">{target(e)}</td>
                 </tr>
               ))}

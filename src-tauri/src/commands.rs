@@ -10,8 +10,8 @@ use zeroize::Zeroizing;
 
 use crate::access::AccessPoller;
 use crate::backend::{
-    AccessRequest, AgentInfo, AuditEntry, Backend, CommandError, CommandResult, CreatedAgent,
-    InitResult, Project, SecretMeta, ServerInfo, UnlockMethod, VaultStatus,
+    AccessRequest, AgentInfo, ApprovedAccess, AuditEntry, Backend, CommandError, CommandResult,
+    CreatedAgent, InitResult, Project, SecretMeta, ServerInfo, UnlockMethod, VaultStatus,
 };
 use crate::files::{self, ChosenFiles, PickedFile};
 use crate::server::{self, Probe, ServerConfig};
@@ -305,8 +305,12 @@ pub async fn access_requests_pending(
 }
 
 #[tauri::command]
-pub async fn access_request_approve(backend: State<'_, Backend>, id: String) -> CommandResult<()> {
-    backend.approve_access_request(&id).await
+pub async fn access_request_approve(
+    backend: State<'_, Backend>,
+    id: String,
+    ttl_secs: Option<i64>,
+) -> CommandResult<ApprovedAccess> {
+    backend.approve_access_request(&id, ttl_secs).await
 }
 
 #[tauri::command]
@@ -598,7 +602,14 @@ mod tests {
         assert_eq!(pending[0]["secret_name"], "KEY");
         let id = pending[0]["id"].as_str().unwrap();
 
-        call(&w, "access_request_approve", json!({ "id": id })).unwrap();
+        let approved = call(
+            &w,
+            "access_request_approve",
+            json!({ "id": id, "ttlSecs": 86_400 }),
+        )
+        .unwrap();
+        assert_eq!(approved["granted_ttl_secs"], 86_400);
+        assert!(approved["granted_until"].is_i64());
         let err = call(&w, "access_request_deny", json!({ "id": id })).unwrap_err();
         assert_eq!(err["code"], "conflict");
         assert!(wait_for(&|e| e.last().is_some_and(|l| l == &json!([]))));
